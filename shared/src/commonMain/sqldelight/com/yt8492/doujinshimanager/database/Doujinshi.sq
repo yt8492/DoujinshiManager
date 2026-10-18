@@ -34,6 +34,9 @@ CREATE TABLE doujinshis_images (
 
 CREATE INDEX doujinshi_title ON doujinshis(title);
 
+countByCircle:
+SELECT COUNT(*) FROM doujinshis WHERE circle_id = :circleId;
+
 find:
 SELECT doujinshis.*, circles.id AS circleId, circles.name AS circleName,
        events.id AS eventId, events.name AS eventName, events.start_at, events.end_at

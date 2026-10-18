@@ -3,6 +3,7 @@ package com.yt8492.doujinshimanager.ui
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso.pressBack
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
@@ -110,6 +111,39 @@ class PaginationEditNavigationTest {
     }
 
     @Test
+    fun detailCircleActionChangesAndClearsOnlyTheSelectedUnsetBook() {
+        runBlocking {
+            for (index in listOf(99, 100)) {
+                val original = requireNotNull(repository.get(DoujinshiId("book-%03d".format(index))))
+                repository.update(original.copy(circle = null))
+            }
+        }
+        start()
+        compose.onNodeWithText("Book 100").performClick()
+        compose.onNodeWithText("未設定").assertIsDisplayed()
+        compose.onNodeWithText("この本のサークルを変更").performClick()
+        compose.onNodeWithText("この本のサークル").assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("サークル名")).performTextInput("New circle")
+        compose.onNodeWithContentDescription("保存").performClick()
+        awaitText("New circle")
+        compose.onNodeWithText("New circle").assertIsDisplayed()
+        runBlocking {
+            assertEquals("New circle", repository.get(DoujinshiId("book-100"))?.circle?.name)
+            assertNull(repository.get(DoujinshiId("book-099"))?.circle)
+        }
+        compose.onNodeWithText("この本のサークルを変更").performClick()
+        compose.onNodeWithText("変更・未設定にする").performClick()
+        compose.onNodeWithContentDescription("保存").performClick()
+        awaitText("この本のサークルを変更")
+        compose.onNodeWithText("未設定").assertIsDisplayed()
+        runBlocking {
+            assertNull(repository.get(DoujinshiId("book-100"))?.circle)
+            assertNull(repository.get(DoujinshiId("book-099"))?.circle)
+            assertEquals(circleA, repository.get(DoujinshiId("book-098"))?.circle)
+        }
+    }
+
+    @Test
     fun topLoadsAll101BooksFromInitiallyEmptyStateAndStopsAtTheEnd() {
         start()
         reachSecondPage()
@@ -214,7 +248,10 @@ class PaginationEditNavigationTest {
         compose.onNodeWithContentDescription("編集").performClick()
         compose.onNode(hasText("Book 55") and hasSetTextAction()).performTextReplacement("Circle book updated")
         compose.onNodeWithContentDescription("保存").performClick()
+        awaitText("この本のサークルを変更")
+        closeSoftKeyboard()
         pressBack()
+        awaitText("サークル名を一括変更")
         awaitText("Circle book updated")
         compose.onNodeWithText("Circle book updated").assertIsDisplayed()
         compose.onNodeWithText("Book 54").assertDoesNotExist()

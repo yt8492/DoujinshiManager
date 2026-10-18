@@ -37,6 +37,8 @@ fun CircleDetailPage(
         onClickEdit = viewModel::onClickEdit,
         onInputName = viewModel::onInputName,
         onClickSave = viewModel::onClickSave,
+        onConfirmRename = viewModel::onConfirmRename,
+        onCancelRename = viewModel::onCancelRename,
         onClickItem = viewModel::onClickItem,
         onClickBack = viewModel::onClickBack,
     )

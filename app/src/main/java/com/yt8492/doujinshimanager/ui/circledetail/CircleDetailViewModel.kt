@@ -60,7 +60,7 @@ class CircleDetailViewModel(
     init { load() }
 
     fun load() {
-        if (_uiState.value.saving) return
+        if (_uiState.value.busy) return
         circleLoadJob?.cancel()
         circleLoaded = false
         pager.cancel()
@@ -87,13 +87,14 @@ class CircleDetailViewModel(
     }
 
     fun onInputName(value: String) {
-        if (!_uiState.value.canSave) return
+        if (!_uiState.value.canInputName) return
         _uiState.update {
             it.copy(
                 bindingModel = it.bindingModel.copy(
                     inputCircleName = value,
                 ),
                 saveError = false,
+                countError = false,
             )
         }
     }
@@ -108,17 +109,46 @@ class CircleDetailViewModel(
             }
             return
         }
-        // Reserve the write before launch so callbacks in the same frame cannot save twice.
-        _uiState.update { it.copy(saving = true, saveError = false) }
+        // Freeze the draft and invalidate old reads before checking the full impact.
+        _uiState.update { it.copy(checkingRename = true, saveError = false, countError = false) }
         circleLoadJob?.cancel()
         pager.cancel()
         viewModelScope.launch {
-            val circle = Circle(
-                id = id,
-                name = current.inputCircleName,
-            )
+            try {
+                val count = withContext(ioDispatcher) { doujinshiRepository.countByCircle(id) }
+                coroutineContext.ensureActive()
+                _uiState.update {
+                    it.copy(
+                        checkingRename = false,
+                        renameConfirmation = CircleRenameConfirmation(
+                            oldName = current.circle.name,
+                            newName = current.inputCircleName,
+                            bookCount = count,
+                        ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                coroutineContext.ensureActive()
+                _uiState.update { it.copy(checkingRename = false, countError = true) }
+            }
+        }
+    }
+
+    fun onCancelRename() {
+        _uiState.update { it.copy(renameConfirmation = null) }
+    }
+
+    fun onConfirmRename() {
+        val confirmation = _uiState.value.renameConfirmation ?: return
+        // Reserve the write synchronously so repeated confirmation cannot write twice.
+        _uiState.update { it.copy(renameConfirmation = null, saving = true, saveError = false) }
+        val circle = Circle(id = id, name = confirmation.newName)
+        viewModelScope.launch {
             try {
                 withContext(ioDispatcher) { circleRepository.update(circle) }
+                coroutineContext.ensureActive()
                 _uiState.update {
                     it.copy(
                         bindingModel = it.bindingModel.copy(
@@ -158,7 +188,7 @@ class CircleDetailViewModel(
     }
 
     fun retry() {
-        if (_uiState.value.saving) return
+        if (_uiState.value.busy) return
         when (_uiState.value.loadError) {
             DoujinshiLoadError.REFRESH -> load()
             DoujinshiLoadError.LOAD_MORE -> pager.retry()
@@ -167,10 +197,12 @@ class CircleDetailViewModel(
     }
 
     fun onClickItem(item: DoujinshiBindingModel) {
+        if (_uiState.value.busy) return
         _destination.value = DetailDestination(item.id.value)
     }
 
     fun onClickBack() {
+        if (_uiState.value.busy) return
         _destination.value = PopBackDestination
     }
 

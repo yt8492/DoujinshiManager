@@ -1,11 +1,14 @@
 package com.yt8492.doujinshimanager.shared.domain.repository
 
+import com.yt8492.doujinshimanager.shared.domain.model.CircleId
 import com.yt8492.doujinshimanager.shared.domain.model.Doujinshi
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiId
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSearchResult
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSearchSpec
 
 interface DoujinshiRepository {
+    suspend fun countByCircle(circleId: CircleId): Long
+
     suspend fun search(
         searchSpec: DoujinshiSearchSpec = DoujinshiSearchSpec(),
         page: Int = 0,

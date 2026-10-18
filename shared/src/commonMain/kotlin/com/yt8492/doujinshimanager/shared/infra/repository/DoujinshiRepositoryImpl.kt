@@ -21,6 +21,9 @@ import kotlinx.datetime.LocalDate
 class DoujinshiRepositoryImpl(
     private val doujinshiQueries: DoujinshiQueries,
 ) : DoujinshiRepository {
+    override suspend fun countByCircle(circleId: CircleId): Long =
+        doujinshiQueries.countByCircle(circleId.value).executeAsOne()
+
     override suspend fun search(searchSpec: DoujinshiSearchSpec, page: Int, size: Int): DoujinshiSearchResult {
         return doujinshiQueries.transactionWithResult {
             val rows = doujinshiQueries.find(

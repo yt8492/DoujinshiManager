@@ -18,7 +18,7 @@ class CircleRepositoryImpl(
     }
 
     override suspend fun findByName(circleName: String): Circle? {
-        return queries.search(circleName)
+        return queries.findByName(circleName)
             .executeAsOneOrNull()
             ?.let {
                 DBConverter.convertToModel(it)
@@ -37,12 +37,14 @@ class CircleRepositoryImpl(
     }
 
     override suspend fun save(circle: Circle) {
+        require(circle.name.isNotBlank()) { "Circle name must not be blank" }
         queries.transaction {
             queries.insert(circle.id.value, circle.name)
         }
     }
 
     override suspend fun update(circle: Circle) {
+        require(circle.name.isNotBlank()) { "Circle name must not be blank" }
         queries.update(circle.name, circle.id.value)
     }
 

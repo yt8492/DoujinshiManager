@@ -96,12 +96,13 @@ fun DetailTemplate(
                 style = MaterialTheme.typography.labelMedium,
             )
             Text(text = doujinshi.title)
-            doujinshi.circle?.let { circle ->
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "サークル",
-                    style = MaterialTheme.typography.labelMedium,
-                )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "サークル",
+                style = MaterialTheme.typography.labelMedium,
+            )
+            val circle = doujinshi.circle
+            if (circle != null) {
                 Text(
                     text = circle.name,
                     color = MaterialTheme.colorScheme.primary,
@@ -109,6 +110,11 @@ fun DetailTemplate(
                         onClickCircle(circle)
                     }
                 )
+            } else {
+                Text(text = "未設定")
+            }
+            TextButton(onClick = onClickEdit) {
+                Text("この本のサークルを変更")
             }
             if (doujinshi.authors.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(16.dp))

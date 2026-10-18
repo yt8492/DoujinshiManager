@@ -18,6 +18,7 @@ import com.yt8492.doujinshimanager.ui.converter.BindingModelConverter
 import com.yt8492.doujinshimanager.ui.lib.Destination
 import com.yt8492.doujinshimanager.ui.lib.PopBackDestination
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,15 +69,19 @@ class EditViewModel(
         }
         suggestJob?.cancel()
         suggestJob = viewModelScope.launch {
+            val suggestions = circleRepository.fuzzyFind(value)
+            coroutineContext.ensureActive()
             _bindingModel.update {
                 it?.copy(
-                    suggestedCircles = circleRepository.fuzzyFind(value),
+                    suggestedCircles = suggestions,
                 )
             }
         }
     }
 
     fun onSelectCircle(circle: Circle) {
+        suggestJob?.cancel()
+        suggestJob = null
         _bindingModel.update {
             it?.copy(
                 circle = circle,
@@ -87,9 +92,13 @@ class EditViewModel(
     }
 
     fun onDeleteCircle() {
+        suggestJob?.cancel()
+        suggestJob = null
         _bindingModel.update {
             it?.copy(
                 circle = null,
+                inputCircle = "",
+                suggestedCircles = emptyList(),
             )
         }
     }

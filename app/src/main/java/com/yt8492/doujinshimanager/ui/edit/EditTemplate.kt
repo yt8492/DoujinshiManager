@@ -151,17 +151,21 @@ fun EditTemplate(
                     onValueChange = onInputTitle,
                 )
             }
-            InputSection(label = "サークル名") {
+            InputSection(label = "この本のサークル") {
                 Box {
                     if (bindingModel.circle != null) {
-                        DeletableTextBox(
-                            text = bindingModel.circle.name,
-                            onClickDelete = onDeleteCircle,
-                        )
+                        Column {
+                            Text(bindingModel.circle.name)
+                            TextButton(onClick = onDeleteCircle) {
+                                Text("変更・未設定にする")
+                            }
+                        }
                     } else {
                         OutlinedTextField(
                             value = bindingModel.inputCircle,
                             onValueChange = onInputCircle,
+                            placeholder = { Text("未設定") },
+                            label = { Text("サークル名") },
                         )
                     }
                     DropdownMenu(
@@ -181,6 +185,10 @@ fun EditTemplate(
                         }
                     }
                 }
+                Text(
+                    "この本だけに反映されます。空欄で保存すると未設定になります。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             InputSection(label = "作者名") {
                 Column {

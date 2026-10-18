@@ -17,6 +17,7 @@ import com.yt8492.doujinshimanager.ui.bindingmodel.DoujinshiBindingModel
 import com.yt8492.doujinshimanager.ui.lib.Destination
 import com.yt8492.doujinshimanager.ui.lib.PopBackDestination
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -87,15 +88,19 @@ class RegisterViewModel(
     private fun suggestCircles(input: String = "") {
         suggestJob?.cancel()
         suggestJob = viewModelScope.launch {
+            val suggestions = circleRepository.fuzzyFind(input)
+            coroutineContext.ensureActive()
             _bindingModel.update {
                 it.copy(
-                    suggestedCircles = circleRepository.fuzzyFind(input),
+                    suggestedCircles = suggestions,
                 )
             }
         }
     }
 
     fun onSelectCircle(circle: Circle) {
+        suggestJob?.cancel()
+        suggestJob = null
         _bindingModel.update {
             it.copy(
                 circle = circle,
@@ -106,9 +111,13 @@ class RegisterViewModel(
     }
 
     fun onDeleteCircle() {
+        suggestJob?.cancel()
+        suggestJob = null
         _bindingModel.update {
             it.copy(
                 circle = null,
+                inputCircle = "",
+                suggestedCircles = emptyList(),
             )
         }
     }
@@ -365,11 +374,9 @@ class RegisterViewModel(
         suggestJob = null
         val current = _bindingModel.value
         viewModelScope.launch {
-            val circle = current.circle
-                ?: circleRepository.findByName(current.inputCircle)
-                ?: Circle.create(current.inputCircle).also {
-                    circleRepository.save(it)
-                }
+            val circle = current.circle ?: current.inputCircle.takeIf { it.isNotBlank() }?.let { name ->
+                circleRepository.findByName(name) ?: Circle.create(name).also { circleRepository.save(it) }
+            }
             val doujinshi = Doujinshi.create(
                 title = current.title,
                 circle = circle,

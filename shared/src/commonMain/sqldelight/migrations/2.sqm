@@ -1,0 +1,10 @@
+-- Match Kotlin Char.isWhitespace: Unicode Zs/Zl/Zp and U+0009..000D/U+001C..001F.
+-- Detach first so deleting blank circles never removes books or breaks foreign keys.
+UPDATE doujinshis SET circle_id = NULL
+WHERE circle_id IN (
+  SELECT id FROM circles
+  WHERE trim(name, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) = ''
+);
+
+DELETE FROM circles
+WHERE trim(name, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) = '';

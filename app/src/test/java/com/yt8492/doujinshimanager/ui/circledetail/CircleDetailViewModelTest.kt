@@ -73,7 +73,7 @@ class CircleDetailViewModelTest {
         assertFalse(model.uiState.value.canEdit)
         model.onClickEdit()
         model.onInputName("Must not replace the saved name")
-        model.onClickSave()
+        saveAndConfirm(model)
         assertFalse(model.uiState.value.bindingModel.isEditMode)
         assertFalse(model.uiState.value.saving)
         releaseRead.complete(Unit)
@@ -81,7 +81,7 @@ class CircleDetailViewModelTest {
         assertTrue(model.uiState.value.canEdit)
         assertEquals(original.name, model.uiState.value.bindingModel.inputCircleName)
         model.onClickEdit()
-        model.onClickSave()
+        saveAndConfirm(model)
         advanceUntilIdle()
         assertEquals(original, circles.get(original.id))
         assertFalse(model.uiState.value.bindingModel.isEditMode)
@@ -126,16 +126,16 @@ class CircleDetailViewModelTest {
         advanceUntilIdle()
         model.onClickEdit()
         model.onInputName("First name")
-        model.onClickSave()
+        saveAndConfirm(model)
         assertTrue(model.uiState.value.saving)
         // Include repeated callbacks before the first save coroutine even starts.
-        repeat(10) { model.onClickSave() }
+        repeat(10) { saveAndConfirm(model) }
         runCurrent()
         assertFalse(model.uiState.value.canEdit)
         assertFalse(model.uiState.value.canSave)
         model.onInputName("Ignored while saving")
         model.onClickEdit()
-        model.onClickSave()
+        saveAndConfirm(model)
         model.load() // ON_RESUME must not race the pending write.
         model.loadMore()
         runCurrent()
@@ -148,7 +148,7 @@ class CircleDetailViewModelTest {
         assertEquals("First name", circles.get(original.id).name)
         model.onClickEdit()
         model.onInputName("Latest name")
-        model.onClickSave()
+        saveAndConfirm(model)
         advanceUntilIdle()
         assertEquals(listOf("First name", "Latest name"), writes)
         assertEquals("Latest name", circles.get(original.id).name)
@@ -170,7 +170,7 @@ class CircleDetailViewModelTest {
         advanceUntilIdle()
         model.onClickEdit()
         model.onInputName("Draft")
-        model.onClickSave()
+        saveAndConfirm(model)
         advanceUntilIdle()
         assertFalse(model.uiState.value.saving)
         assertTrue(model.uiState.value.saveError)
@@ -178,7 +178,7 @@ class CircleDetailViewModelTest {
         assertEquals("Draft", model.uiState.value.bindingModel.inputCircleName)
         assertEquals(original, circles.get(original.id))
         fail = false
-        model.onClickSave()
+        saveAndConfirm(model)
         advanceUntilIdle()
         assertFalse(model.uiState.value.saveError)
         assertFalse(model.uiState.value.bindingModel.isEditMode)
@@ -197,7 +197,7 @@ class CircleDetailViewModelTest {
         advanceUntilIdle()
         assertTrue(model.uiState.value.canSave)
         assertEquals("Draft", model.uiState.value.bindingModel.inputCircleName)
-        model.onClickSave()
+        saveAndConfirm(model)
         advanceUntilIdle()
         assertEquals("Draft", circles.get(original.id).name)
     }
@@ -220,7 +220,7 @@ class CircleDetailViewModelTest {
         runCurrent()
         model.onClickEdit()
         model.onInputName("New name")
-        model.onClickSave()
+        saveAndConfirm(model)
         blockRead = false
         runCurrent()
         assertEquals("New name", model.uiState.value.bindingModel.circle.name)
@@ -272,7 +272,7 @@ class CircleDetailViewModelTest {
         runCurrent()
         model.onClickEdit()
         model.onInputName("New name")
-        model.onClickSave()
+        saveAndConfirm(model)
         blockRead = false
         runCurrent()
         assertEquals("New name", model.uiState.value.bindingModel.circle.name)
@@ -312,7 +312,7 @@ class CircleDetailViewModelTest {
         runCurrent()
         model.onClickEdit()
         model.onInputName("Draft")
-        model.onClickSave()
+        saveAndConfirm(model)
         runCurrent()
         assertTrue(model.uiState.value.saveError)
         assertEquals(30, model.uiState.value.bindingModel.list.size)
@@ -330,6 +330,148 @@ class CircleDetailViewModelTest {
         assertEquals(61, state.bindingModel.list.map { it.id }.distinct().size)
         assertFalse(state.bindingModel.hasNextPage)
         assertEquals("Draft", state.bindingModel.inputCircleName)
+    }
+
+    private fun saveAndConfirm(model: CircleDetailViewModel) {
+        model.onClickSave()
+        dispatcher.scheduler.runCurrent()
+        model.onConfirmRename()
+    }
+
+    @Test
+    fun confirmationCountsAllBooksAndCancelPreservesDraftWithoutWriting() = runTest {
+        circles.save(original)
+        val other = Circle(CircleId("other"), "Other")
+        circles.save(other)
+        repeat(62) { index ->
+            books.save(Doujinshi(
+                DoujinshiId("impact-$index"), "Book $index", if (index == 61) other else original,
+                emptyList(), emptyList(), null, null, emptyList(), Instant.fromEpochSeconds(index.toLong()),
+            ))
+        }
+        val model = CircleDetailViewModel(original.id, circles, books, dispatcher)
+        advanceUntilIdle()
+        assertEquals(30, model.uiState.value.bindingModel.list.size)
+        model.onClickEdit()
+        model.onInputName("New name")
+        model.onClickSave()
+        advanceUntilIdle()
+        assertEquals(CircleRenameConfirmation(original.name, "New name", 61), model.uiState.value.renameConfirmation)
+        assertEquals(original, circles.get(original.id))
+        model.onInputName("Ignored behind dialog")
+        model.load()
+        model.onClickSave()
+        assertEquals("New name", model.uiState.value.renameConfirmation?.newName)
+        model.onCancelRename()
+        assertNull(model.uiState.value.renameConfirmation)
+        assertTrue(model.uiState.value.canSave)
+        assertEquals("New name", model.uiState.value.bindingModel.inputCircleName)
+        assertEquals(original, circles.get(original.id))
+
+        model.onClickSave()
+        advanceUntilIdle()
+        model.onConfirmRename()
+        model.onConfirmRename()
+        advanceUntilIdle()
+        repeat(61) { index -> assertEquals("New name", books.get(DoujinshiId("impact-$index"))?.circle?.name) }
+        assertEquals(other, books.get(DoujinshiId("impact-61"))?.circle)
+    }
+
+    @Test
+    fun pendingCountRejectsRepeatedRequestsAndDoesNotWriteBeforeConfirmation() = runTest {
+        circles.save(original)
+        val gate = CompletableDeferred<Unit>()
+        var counts = 0
+        var writes = 0
+        val controlledBooks = object : DoujinshiRepository by books {
+            override suspend fun countByCircle(circleId: CircleId): Long {
+                counts++
+                gate.await()
+                return books.countByCircle(circleId)
+            }
+        }
+        val controlledCircles = object : CircleRepository by circles {
+            override suspend fun update(circle: Circle) { writes++; circles.update(circle) }
+        }
+        val model = CircleDetailViewModel(original.id, controlledCircles, controlledBooks, dispatcher)
+        advanceUntilIdle()
+        model.onClickEdit()
+        model.onInputName("Draft")
+        model.onClickSave()
+        repeat(10) { model.onClickSave(); model.onConfirmRename(); model.load(); model.loadMore() }
+        runCurrent()
+        assertEquals(1, counts)
+        assertEquals(0, writes)
+        assertTrue(model.uiState.value.checkingRename)
+        assertFalse(model.uiState.value.canInputName)
+        model.onInputName("Ignored")
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("Draft", model.uiState.value.renameConfirmation?.newName)
+        assertEquals(0L, model.uiState.value.renameConfirmation?.bookCount)
+        assertEquals(0, writes)
+        repeat(10) { model.onConfirmRename() }
+        advanceUntilIdle()
+        assertEquals(1, writes)
+    }
+
+    @Test
+    fun countFailureKeepsDraftAndRetryRequiresConfirmation() = runTest {
+        circles.save(original)
+        var failCount = true
+        val controlled = object : DoujinshiRepository by books {
+            override suspend fun countByCircle(circleId: CircleId): Long {
+                if (failCount) error("Count failed")
+                return books.countByCircle(circleId)
+            }
+        }
+        val model = CircleDetailViewModel(original.id, circles, controlled, dispatcher)
+        advanceUntilIdle()
+        model.onClickEdit()
+        model.onInputName("Draft")
+        model.onClickSave()
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.countError)
+        assertTrue(model.uiState.value.canSave)
+        assertNull(model.uiState.value.renameConfirmation)
+        assertEquals("Draft", model.uiState.value.bindingModel.inputCircleName)
+        assertEquals(original, circles.get(original.id))
+        failCount = false
+        model.onClickSave()
+        advanceUntilIdle()
+        assertFalse(model.uiState.value.countError)
+        assertEquals(original, circles.get(original.id))
+        model.onConfirmRename()
+        advanceUntilIdle()
+        assertEquals("Draft", circles.get(original.id).name)
+    }
+
+    @Test
+    fun blankDraftCannotSaveButCanBeReplacedAndUnchangedNameSkipsCounting() = runTest {
+        circles.save(original)
+        val controlled = object : DoujinshiRepository by books {
+            override suspend fun countByCircle(circleId: CircleId): Long = error("Must not count")
+        }
+        val model = CircleDetailViewModel(original.id, circles, controlled, dispatcher)
+        advanceUntilIdle()
+        model.onClickEdit()
+        listOf("", " ", "　", "\t\n", "\u00a0").forEach { blank ->
+            model.onInputName(blank)
+            assertTrue(model.uiState.value.canInputName)
+            assertFalse(model.uiState.value.canSave)
+            model.onClickSave()
+            model.onConfirmRename()
+            advanceUntilIdle()
+            assertFalse(model.uiState.value.busy)
+            assertFalse(model.uiState.value.countError)
+        }
+        model.onInputName(original.name)
+        assertTrue(model.uiState.value.canSave)
+        model.onClickSave()
+        advanceUntilIdle()
+        assertFalse(model.uiState.value.bindingModel.isEditMode)
+        assertNull(model.uiState.value.renameConfirmation)
+        assertEquals(original, circles.get(original.id))
     }
 
     private fun controlledBooks(

@@ -216,6 +216,7 @@ class PaginationAndEditTest {
         for (i in 0..60) repository.save(book(i).copy(circle = circleA))
         val vm = CircleDetailViewModel(circleA.id, circles, repository, Dispatchers.Main); advanceUntilIdle()
         vm.onClickEdit(); vm.onInputName("Renamed circle"); vm.onClickSave(); advanceUntilIdle()
+        vm.onConfirmRename(); advanceUntilIdle()
         vm.loadMore(); advanceUntilIdle()
         assertEquals(60, vm.uiState.value.bindingModel.list.size)
         assertTrue(vm.uiState.value.bindingModel.list.all { it.circleName == "Renamed circle" })

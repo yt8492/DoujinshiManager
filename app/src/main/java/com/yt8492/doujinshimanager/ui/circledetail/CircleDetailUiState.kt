@@ -4,6 +4,12 @@ import com.yt8492.doujinshimanager.shared.domain.model.Circle
 import com.yt8492.doujinshimanager.shared.domain.model.CircleId
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiLoadError
 
+data class CircleRenameConfirmation(
+    val oldName: String,
+    val newName: String,
+    val bookCount: Long,
+)
+
 data class CircleDetailUiState(
     val bindingModel: CircleDetailBindingModel,
     val loadingMore: Boolean,
@@ -12,15 +18,24 @@ data class CircleDetailUiState(
     val hasLoaded: Boolean = false,
     val saving: Boolean = false,
     val saveError: Boolean = false,
+    val checkingRename: Boolean = false,
+    val countError: Boolean = false,
+    val renameConfirmation: CircleRenameConfirmation? = null,
 ) {
-    val canEdit: Boolean
-        get() = hasLoaded && !saving
+    val busy: Boolean
+        get() = checkingRename || saving || renameConfirmation != null
 
-    val canSave: Boolean
+    val canEdit: Boolean
+        get() = hasLoaded && !busy
+
+    val canInputName: Boolean
         get() = canEdit && bindingModel.isEditMode
 
+    val canSave: Boolean
+        get() = canInputName && bindingModel.inputCircleName.isNotBlank()
+
     val canLoadMore: Boolean
-        get() = bindingModel.hasNextPage && !refreshing && !loadingMore && !saving && loadError == null
+        get() = bindingModel.hasNextPage && !refreshing && !loadingMore && !busy && loadError == null
 
     companion object {
         fun init(

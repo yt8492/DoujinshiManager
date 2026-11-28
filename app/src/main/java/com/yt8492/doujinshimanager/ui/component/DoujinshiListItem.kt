@@ -63,7 +63,7 @@ fun DoujinshiListItem(
                     .data(item.image)
                     .build(),
                 contentDescription = null,
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(
                         width = 96.dp,

@@ -30,31 +30,39 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yt8492.doujinshimanager.shared.domain.model.Author
 import com.yt8492.doujinshimanager.shared.domain.model.Circle
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSortKey
 import com.yt8492.doujinshimanager.shared.domain.model.Event
 import com.yt8492.doujinshimanager.shared.domain.model.Tag
 import com.yt8492.doujinshimanager.ui.bindingmodel.DoujinshiBindingModel
-import com.yt8492.doujinshimanager.ui.component.SelectedValue
 import com.yt8492.doujinshimanager.ui.component.DoujinshiListItem
 import com.yt8492.doujinshimanager.ui.component.InputSection
 import com.yt8492.doujinshimanager.ui.component.LibrarySortMenu
 import com.yt8492.doujinshimanager.ui.component.PaginationEffect
 import com.yt8492.doujinshimanager.ui.component.PaginationStatus
+import com.yt8492.doujinshimanager.ui.component.SelectedValue
+import com.yt8492.doujinshimanager.ui.component.TagSuggestionChips
 import com.yt8492.doujinshimanager.ui.theme.DoujinshiManagerTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchTemplate(
     bindingModel: SearchBindingModel,
+    tagFilterOptions: Flow<List<Tag>>,
     onInputTitle: (String) -> Unit,
     toggleShowSearchOption: () -> Unit,
     onInputCircle: (String) -> Unit,
@@ -128,8 +136,10 @@ fun SearchTemplate(
                 .fillMaxWidth(),
         ) {
             if (bindingModel.isShowSearchOptions) {
+                val filterTags by tagFilterOptions.collectAsStateWithLifecycle(initialValue = emptyList())
                 SearchOptionSheet(
                     bindingModel = bindingModel,
+                    filterTags = filterTags,
                     onInputCircle = onInputCircle,
                     onSelectCircle = onSelectCircle,
                     onDeleteCircle = onDeleteCircle,
@@ -188,6 +198,7 @@ fun SearchTemplate(
 @Composable
 private fun SearchOptionSheet(
     bindingModel: SearchBindingModel,
+    filterTags: List<Tag>,
     onInputCircle: (String) -> Unit,
     onSelectCircle: (Circle) -> Unit,
     onDeleteCircle: () -> Unit,
@@ -282,19 +293,23 @@ private fun SearchOptionSheet(
             }
         }
         InputSection(label = "タグ") {
+            val quickTags = if (bindingModel.inputTag.isEmpty()) filterTags else emptyList()
+            val suggestions = bindingModel.suggestedTags.filterNot { tag ->
+                bindingModel.hasTag(tag) || quickTags.any { it.name == tag.name }
+            }
             Column {
                 Box {
                     OutlinedTextField(
                         value = bindingModel.inputTag,
                         onValueChange = onInputTag,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "絞り込むタグ名" },
                     )
                     DropdownMenu(
-                        expanded = bindingModel.suggestedTags.isNotEmpty(),
+                        expanded = suggestions.isNotEmpty(),
                         onDismissRequest = onDismiss,
                         properties = PopupProperties(focusable = false),
                     ) {
-                        bindingModel.suggestedTags.forEach { tag ->
+                        suggestions.forEach { tag ->
                             DropdownMenuItem(
                                 text = {
                                     Text(text = tag.name)
@@ -305,6 +320,15 @@ private fun SearchOptionSheet(
                             )
                         }
                     }
+                }
+                if (quickTags.isNotEmpty()) {
+                    TagSuggestionChips(
+                        options = quickTags,
+                        name = Tag::name,
+                        isSelected = bindingModel::hasTag,
+                        actionLabel = { "タグ「$it」で絞り込む" },
+                        onClick = onSelectTag,
+                    )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Column(
@@ -361,6 +385,7 @@ private fun SearchOptionSheet(
 private fun SearchTemplatePreview() {
     DoujinshiManagerTheme {
         SearchTemplate(
+            tagFilterOptions = emptyFlow(),
             bindingModel = SearchBindingModel.empty().copy(
                 title = "道草屋",
                 isShowSearchOptions = true,

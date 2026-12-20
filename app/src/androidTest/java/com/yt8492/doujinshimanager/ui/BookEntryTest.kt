@@ -34,6 +34,7 @@ class BookEntryTest {
     private lateinit var driver: AndroidSqliteDriver
     private lateinit var books: DoujinshiRepositoryImpl
     private lateinit var authors: AuthorRepositoryImpl
+    private lateinit var tags: TagRepositoryImpl
     private lateinit var overrides: Module
     private val first = Doujinshi.create(
         title = "First book", circle = null, authors = emptyList(), tags = emptyList(),
@@ -48,12 +49,13 @@ class BookEntryTest {
         val db = Database(driver)
         books = DoujinshiRepositoryImpl(db.doujinshiQueries)
         authors = AuthorRepositoryImpl(db.authorQueries)
+        tags = TagRepositoryImpl(db.tagQueries)
         overrides = module {
             single { LibrarySortPreference() }
             single<DoujinshiRepository> { books }
             single<CircleRepository> { CircleRepositoryImpl(db.circleQueries) }
             single<AuthorRepository> { authors }
-            single<TagRepository> { TagRepositoryImpl(db.tagQueries) }
+            single<TagRepository> { tags }
             single<EventRepository> { EventRepositoryImpl(db.eventQueries) }
         }
         loadKoinModules(overrides)
@@ -80,6 +82,204 @@ class BookEntryTest {
         compose.onNodeWithText("保存").performClick()
         awaitText("この本のサークルを変更")
         closeSoftKeyboard()
+    }
+
+    private fun openRegistration() {
+        awaitText("ベッドの下")
+        compose.onNodeWithContentDescription("同人誌を登録する").performClick()
+        awaitText("登録")
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("新しい本")
+        closeSoftKeyboard()
+    }
+
+    private fun addTag(name: String) {
+        val suggestion = compose.onNodeWithContentDescription("タグ「$name」を追加")
+        suggestion.performScrollTo().performClick()
+        suggestion.assertDoesNotExist()
+        compose.onNode(hasText(name) and hasStateDescription("選択済み")).assertIsNotEnabled()
+        compose.onNodeWithContentDescription("タグ「$name」を外す").assertExists()
+    }
+
+    private fun tagFilter(name: String): SemanticsNodeInteraction {
+        val matcher = hasContentDescription("タグ「$name」で絞り込む")
+        compose.waitUntil(10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        return compose.onNode(matcher)
+    }
+
+    @Test
+    fun registerWithBothSuggestionsAndAFreeTagReusesExistingTags() {
+        val novel = Tag.create("小説")
+        runBlocking { tags.save(novel) }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openRegistration()
+            addTag("小説")
+            addTag("漫画")
+            compose.onNode(hasSetTextAction() and hasText("タグ")).performScrollTo().performTextInput("旅行記")
+            closeSoftKeyboard()
+            compose.onNodeWithContentDescription("タグを追加").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("タグ「旅行記」を外す").assertExists()
+            runBlocking { assertEquals(listOf(novel), tags.getAll()) }
+            compose.onNodeWithText("登録").performClick()
+            awaitText("ベッドの下")
+            runBlocking {
+                val saved = books.search().list.single().tags
+                assertEquals(listOf("小説", "漫画", "旅行記"), saved.map { it.name })
+                assertEquals(novel, saved.first())
+                assertEquals(3, tags.getAll().size)
+            }
+        }
+    }
+
+    @Test
+    fun tappingTheSameSuggestionPositionTwiceDoesNotAddTheNextTag() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openRegistration()
+            val novel = compose.onNodeWithContentDescription("タグ「小説」を追加")
+            val manga = compose.onNodeWithContentDescription("タグ「漫画」を追加")
+            novel.performScrollTo()
+            val position = novel.fetchSemanticsNode().boundsInRoot.center
+            val mangaPosition = manga.fetchSemanticsNode().boundsInRoot.center
+            compose.onRoot().performTouchInput { click(position) }
+            compose.onNodeWithContentDescription("タグ「小説」を外す").assertExists()
+            compose.onRoot().performTouchInput { click(position) }
+            assertEquals(mangaPosition, manga.fetchSemanticsNode().boundsInRoot.center)
+            manga.assertIsEnabled()
+            compose.onNodeWithText("登録").performClick()
+            awaitText("ベッドの下")
+            runBlocking {
+                assertEquals(listOf("小説"), books.search().list.single().tags.map { it.name })
+            }
+        }
+    }
+
+    @Test
+    fun removingTheOnlySuggestionAllowsRegistrationWithoutTags() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openRegistration()
+            addTag("漫画")
+            compose.onNodeWithContentDescription("タグ「漫画」を外す").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("タグ「漫画」を追加").assertExists()
+            compose.onNodeWithText("登録").performClick()
+            awaitText("ベッドの下")
+            runBlocking {
+                assertEquals(emptyList<Tag>(), books.search().list.single().tags)
+                assertEquals(emptyList<Tag>(), tags.getAll())
+            }
+        }
+    }
+
+    @Test
+    fun editingAnExistingBookKeepsFreeTagsAndEnablesOnlyMissingSuggestions() {
+        val custom = Tag.create("創作")
+        val manga = Tag.create("漫画")
+        val novel = Tag.create("小説")
+        runBlocking {
+            books.save(first.copy(tags = listOf(custom, manga)))
+            books.save(second.copy(tags = listOf(novel)))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            edit(first.title)
+            compose.onNode(hasText("漫画") and hasStateDescription("選択済み")).assertIsNotEnabled()
+            addTag("小説")
+            compose.onNodeWithContentDescription("タグ「漫画」を外す").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("タグ「漫画」を追加").assertExists()
+            save()
+            runBlocking {
+                assertEquals(listOf(custom, novel), books.get(first.id)?.tags)
+                assertEquals(listOf(novel), books.get(second.id)?.tags)
+                assertEquals(3, tags.getAll().size)
+            }
+        }
+    }
+
+    @Test
+    fun detailAndSearchUseTheSameTagsAndCanFilterMixedBooks() {
+        val novel = Tag(TagId("z"), "小説")
+        val sameName = Tag(TagId("a"), "小説")
+        val manga = Tag.create("漫画")
+        val mixed = first.copy(id = DoujinshiId("mixed"), title = "合同誌", tags = listOf(sameName, manga))
+        runBlocking {
+            tags.save(novel)
+            tags.save(sameName)
+            books.save(first.copy(tags = listOf(novel)))
+            books.save(second.copy(tags = listOf(manga)))
+            books.save(mixed)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitText(first.title)
+            compose.onNodeWithText(first.title).performClick()
+            compose.onNodeWithText("小説").performClick()
+            awaitText(mixed.title)
+            compose.onNodeWithText(first.title).assertExists()
+            compose.onNodeWithText(second.title).assertDoesNotExist()
+            compose.onNodeWithContentDescription("絞り込み").performClick()
+            val byManga = tagFilter("漫画")
+            compose.onNode(hasText("小説") and hasStateDescription("選択済み")).assertIsNotEnabled()
+            byManga.performScrollTo().performClick()
+            compose.onNodeWithContentDescription("タグの絞り込み「漫画」を解除").assertExists()
+            compose.onNodeWithContentDescription("絞り込みを閉じる").performClick()
+            awaitText(mixed.title)
+            compose.onNodeWithText(first.title).assertDoesNotExist()
+            compose.onNodeWithText(second.title).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun typedSuggestionsExcludeTheSelectedTagEvenWhenItsIdDiffers() {
+        val novel = Tag(TagId("z"), "小説")
+        runBlocking {
+            tags.save(novel)
+            tags.save(Tag(TagId("a"), "小説"))
+            tags.save(Tag.create("小説集"))
+            books.save(first.copy(tags = listOf(novel)))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitText(first.title)
+            compose.onNodeWithText(first.title).performClick()
+            compose.onNodeWithText("小説").performClick()
+            awaitText(first.title)
+            compose.onNodeWithContentDescription("絞り込み").performClick()
+            compose.onNodeWithContentDescription("絞り込むタグ名").performScrollTo().performTextInput("小説")
+            val inMenu = hasAnyAncestor(isPopup())
+            val other = hasText("小説集") and inMenu
+            compose.waitUntil(10_000) { compose.onAllNodes(other).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasText("小説") and inMenu).assertDoesNotExist()
+            compose.onNode(other).performClick()
+            compose.onNodeWithContentDescription("タグの絞り込み「小説」を解除").assertExists()
+            compose.onNodeWithContentDescription("タグの絞り込み「小説集」を解除").assertExists()
+        }
+    }
+
+    @Test
+    fun copyPickerOffersOnlySavedTagsAndKeepsTheSelectedBooksTags() {
+        val novel = Tag(TagId("z"), "小説")
+        val unused = Tag(TagId("a"), "小説")
+        runBlocking {
+            tags.save(novel)
+            tags.save(unused)
+            books.save(first.copy(tags = listOf(novel)))
+            books.save(second)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openRegistration()
+            compose.onNodeWithText("コピー").performClick()
+            awaitText(second.title)
+            compose.onNodeWithContentDescription("絞り込み").performClick()
+            val byNovel = tagFilter("小説")
+            compose.onNodeWithContentDescription("タグ「漫画」で絞り込む").assertDoesNotExist()
+            byNovel.performScrollTo().performClick()
+            compose.onNodeWithContentDescription("絞り込みを閉じる").performClick()
+            awaitText(first.title)
+            compose.onNodeWithText(second.title).assertDoesNotExist()
+            compose.onNodeWithText(first.title).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasText(first.title) and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("タグ「小説」を外す").assertExists()
+            compose.onNodeWithContentDescription("タグ「小説」を追加").assertDoesNotExist()
+            compose.onNodeWithContentDescription("タグ「漫画」を追加").assertExists()
+            runBlocking { assertEquals(setOf(novel, unused), tags.getAll().toSet()) }
+        }
     }
 
     private fun correctEventName() {

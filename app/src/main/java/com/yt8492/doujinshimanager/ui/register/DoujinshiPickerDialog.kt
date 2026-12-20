@@ -20,6 +20,7 @@ fun DoujinshiPickerDialog(
     ) {
         SearchTemplate(
             bindingModel = bindingModel,
+            tagFilterOptions = viewModel.tagFilterOptions,
             onInputTitle = viewModel::onInputTitle,
             toggleShowSearchOption = viewModel::toggleShowSearchOption,
             onInputCircle = viewModel::onInputCircle,

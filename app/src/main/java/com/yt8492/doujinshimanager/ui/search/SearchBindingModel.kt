@@ -33,6 +33,14 @@ data class SearchBindingModel(
     val loadingMore: Boolean = false,
     val loadError: DoujinshiLoadError? = null,
 ) {
+    internal fun hasTag(tag: Tag) = tags.any { it.id == tag.id || it.name == tag.name }
+
+    internal fun withTag(tag: Tag) = copy(
+        tags = if (hasTag(tag)) tags else tags + tag,
+        inputTag = "",
+        suggestedTags = emptyList(),
+    )
+
     companion object {
         fun empty(): SearchBindingModel {
             return SearchBindingModel(

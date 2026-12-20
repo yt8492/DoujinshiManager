@@ -36,6 +36,7 @@ fun SearchPage(
     }
     SearchTemplate(
         bindingModel = bindingModel,
+        tagFilterOptions = viewModel.tagFilterOptions,
         onSortChange = viewModel::onSortChange,
         onInputTitle = viewModel::onInputTitle,
         toggleShowSearchOption = viewModel::toggleShowSearchOption,

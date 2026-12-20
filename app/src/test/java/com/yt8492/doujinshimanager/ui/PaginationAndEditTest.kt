@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.yt8492.doujinshimanager.database.Database
 import com.yt8492.doujinshimanager.shared.domain.model.*
 import com.yt8492.doujinshimanager.shared.domain.repository.DoujinshiRepository
+import com.yt8492.doujinshimanager.shared.domain.repository.TagRepository
 import com.yt8492.doujinshimanager.shared.infra.repository.*
 import com.yt8492.doujinshimanager.ui.circledetail.CircleDetailViewModel
 import com.yt8492.doujinshimanager.ui.detail.DetailViewModel
@@ -18,6 +19,7 @@ import com.yt8492.doujinshimanager.ui.register.RegisterViewModel
 import com.yt8492.doujinshimanager.ui.search.SearchViewModel
 import com.yt8492.doujinshimanager.ui.top.TopViewModel
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
@@ -163,6 +165,133 @@ class PaginationAndEditTest {
                 assertEquals(expected.map { instants[it] }, rows.map { it.createdAt })
             }
         }
+    }
+
+    @Test
+    fun tagFilterOptionsUseExactSavedTagsAndRefreshWhenReopened() = runTest {
+        val search = search()
+        val picker = DoujinshiPickerViewModel(repository, circles, authors, tags, events, Dispatchers.Main)
+        assertTrue(search.tagFilterOptions.first().isEmpty())
+        assertTrue(tags.getAll().isEmpty())
+
+        val novel = Tag(TagId("a"), "小説")
+        val manga = Tag.create("漫画")
+        repeat(12) { tags.save(Tag.create("Other $it")) }
+        tags.save(Tag.create("漫画研究"))
+        tags.save(Tag(TagId("z"), "小説"))
+        tags.save(novel)
+        assertEquals(listOf(novel), search.tagFilterOptions.first())
+        tags.save(manga)
+        assertEquals(listOf(novel, manga), search.tagFilterOptions.first())
+        assertEquals(listOf(novel, manga), picker.tagFilterOptions.first())
+        assertEquals(16, tags.getAll().size)
+    }
+
+    @Test
+    fun aSuggestionReadFailureDoesNotBlockSearchOrTheNextAttempt() = runTest {
+        val manga = Tag.create("漫画")
+        repository.save(book(0).copy(tags = listOf(manga)))
+        var fail = true
+        val flaky = object : TagRepository by tags {
+            override suspend fun findByName(tagName: String): Tag? {
+                if (fail) error("Tag lookup failed")
+                return tags.findByName(tagName)
+            }
+        }
+        val vm = SearchViewModel(DoujinshiSearchSpec(), repository, circles, authors, flaky, events, Dispatchers.Main)
+        assertTrue(vm.tagFilterOptions.first().isEmpty())
+        advanceUntilIdle()
+        assertEquals(book(0).id, vm.bindingModel.value.searchResult.single().id)
+        fail = false
+        assertEquals(listOf(manga), vm.tagFilterOptions.first())
+    }
+
+    @Test
+    fun tagFiltersMatchBothKindsOfBooksAndCombineWithOtherTags() = runTest {
+        val novel = Tag.create("小説")
+        val manga = Tag.create("漫画")
+        val custom = Tag.create("創作")
+        repository.save(book(0).copy(tags = listOf(novel, custom)))
+        repository.save(book(1).copy(tags = listOf(manga)))
+        repository.save(book(2).copy(tags = listOf(novel, manga)))
+        repository.save(book(3))
+        val vm = search()
+        fun matches() = vm.bindingModel.value.searchResult.map { it.id }.toSet()
+        vm.onSelectTag(novel)
+        vm.onSelectTag(novel)
+        advanceUntilIdle()
+        assertEquals(listOf(novel), vm.bindingModel.value.tags)
+        assertEquals(setOf(book(0).id, book(2).id), matches())
+        vm.onSelectTag(manga)
+        advanceUntilIdle()
+        assertEquals(setOf(book(2).id), matches())
+        vm.onDeleteTag(novel)
+        advanceUntilIdle()
+        assertEquals(setOf(book(1).id, book(2).id), matches())
+        vm.onDeleteTag(manga)
+        vm.onSelectTag(custom)
+        advanceUntilIdle()
+        assertEquals(setOf(book(0).id), matches())
+        vm.onDeleteTag(custom)
+        advanceUntilIdle()
+        assertEquals(4, matches().size)
+    }
+
+    @Test
+    fun tagSearchMatchesNamesAcrossIdsAndRequiresEveryRequestedTag() = runTest {
+        val novel = Tag(TagId("a"), "小説")
+        val otherNovel = Tag(TagId("z"), "小説")
+        val manga = Tag.create("漫画")
+        tags.save(novel)
+        tags.save(otherNovel)
+        repository.save(book(0).copy(tags = listOf(novel)))
+        repository.save(book(1).copy(tags = listOf(otherNovel, manga)))
+        repository.save(book(2).copy(tags = listOf(manga, Tag.create("小説集"))))
+        repository.save(book(3).copy(tags = listOf(novel, otherNovel)))
+
+        suspend fun matches(vararg filters: TagId) =
+            repository.search(DoujinshiSearchSpec(tags = filters.toList())).list.map { it.id }
+
+        val novels = listOf(book(3).id, book(1).id, book(0).id)
+        assertEquals(novels, matches(novel.id))
+        assertEquals(novels, matches(otherNovel.id))
+        assertEquals(novels, matches(novel.id, otherNovel.id))
+        assertEquals(listOf(book(1).id), matches(novel.id, manga.id))
+        assertTrue(matches(novel.id, TagId("missing")).isEmpty())
+        repository.delete(book(0).id)
+        repository.delete(book(3).id)
+        assertEquals(listOf(book(1).id), matches(novel.id))
+        assertEquals(listOf(otherNovel, manga), repository.get(book(1).id)?.tags)
+    }
+
+    @Test
+    fun sameNameCannotAddAnotherFilterInSearchOrCopyPicker() = runTest {
+        val novel = Tag(TagId("a"), "小説")
+        val otherNovel = Tag(TagId("z"), "小説")
+        val manga = Tag.create("漫画")
+        tags.save(novel)
+        tags.save(otherNovel)
+        repository.save(book(0).copy(tags = listOf(novel)))
+        repository.save(book(1).copy(tags = listOf(otherNovel, manga)))
+        repository.save(book(2).copy(tags = listOf(manga)))
+        val search = search()
+        val picker = DoujinshiPickerViewModel(repository, circles, authors, tags, events, Dispatchers.Main)
+        picker.showDialog()
+        search.onSelectTag(search.tagFilterOptions.first().first())
+        picker.onSelectTag(picker.tagFilterOptions.first().first())
+        advanceUntilIdle()
+        search.onSelectTag(otherNovel)
+        picker.onSelectTag(otherNovel)
+        advanceUntilIdle()
+        for (model in listOf(search.bindingModel.value, picker.bindingModel.value)) {
+            assertEquals(listOf(novel), model.tags)
+            assertEquals(listOf(book(1).id, book(0).id), model.searchResult.map { it.id })
+        }
+        search.onSelectTag(manga)
+        picker.onSelectTag(manga)
+        advanceUntilIdle()
+        assertEquals(book(1).id, search.bindingModel.value.searchResult.single().id)
+        assertEquals(book(1).id, picker.bindingModel.value.searchResult.single().id)
     }
 
     @Test
@@ -448,12 +577,14 @@ class PaginationAndEditTest {
             authors.save(Author(AuthorId(id), "Alice"))
             tags.save(Tag(TagId(id), "Travel"))
         }
+        val travelogue = Tag.create("Travelogue")
+        tags.save(travelogue)
         val vm = RegisterViewModel(circles, authors, tags, events, repository)
         vm.onEnterAuthor(null, "Alice")
         vm.onEnterTag(null, "Travel")
         advanceUntilIdle()
         assertEquals(vm.bindingModel.value.authors.single(), authors.fuzzyFind("Ali").first())
-        assertEquals(vm.bindingModel.value.tags.single(), tags.fuzzyFind("Tra").first())
+        assertEquals(listOf(vm.bindingModel.value.tags.single(), travelogue), tags.fuzzyFind("Tra"))
     }
 
     @Test

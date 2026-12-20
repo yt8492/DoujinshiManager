@@ -26,6 +26,7 @@ import com.yt8492.doujinshimanager.ui.lib.DoujinshiLoadError
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiPager
 import com.yt8492.doujinshimanager.ui.lib.LibrarySortPreference
 import com.yt8492.doujinshimanager.ui.lib.PopBackDestination
+import com.yt8492.doujinshimanager.ui.lib.tagFilterOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +61,7 @@ class SearchViewModel(
         sortKey = sortPreference.sortKey,
     ))
     val bindingModel: StateFlow<SearchBindingModel> = _bindingModel.asStateFlow()
+    val tagFilterOptions = tagRepository.tagFilterOptions(ioDispatcher)
 
     private val _destination = MutableStateFlow<Destination?>(null)
     val destination: StateFlow<Destination?> = _destination.asStateFlow()
@@ -284,14 +286,9 @@ class SearchViewModel(
     }
 
     fun onSelectTag(tag: Tag) {
+        suggestJob?.cancel()
         viewModelScope.launch {
-            val new = _bindingModel.updateAndGet {
-                it.copy(
-                    tags = it.tags + tag,
-                    inputTag = "",
-                    suggestedTags = listOf(),
-                )
-            }
+            val new = _bindingModel.updateAndGet { it.withTag(tag) }
             search(new)
         }
     }

@@ -203,9 +203,8 @@ class PaginationAndEditTest {
         picker.retry()
         advanceUntilIdle()
         assertEquals("Book 1", controlled.calls.last().first.keyword)
-        val picked = picker.bindingModel.value.searchResult.first()
-        picker.onClickItem(picked)
-        assertEquals(picked, picker.pickResult.value)
+        picker.onItemPicked()
+        assertTrue(picker.bindingModel.value.searchResult.isEmpty())
         assertFalse(picker.isShow.value)
         picker.showDialog()
         advanceUntilIdle()
@@ -416,6 +415,127 @@ class PaginationAndEditTest {
         assertEquals("Corrected", saved.name)
         assertEquals(dates, saved.term)
         assertEquals(second, repository.get(second.id))
+    }
+
+    @Test
+    fun registrationConfirmsOnlyChangesThatWouldReplaceEventDates() = runTest {
+        val day = LocalDate.parse("2026-12-30")
+        val original = Event.create("Original", day)
+        val otherDay = Event.create("Other day", LocalDate.parse("2026-12-31"))
+        val sameDay = Event.create("Same day", day)
+        events.save(otherDay)
+        events.save(sameDay)
+        val vm = RegisterViewModel(circles, authors, tags, events, repository)
+        vm.onSelectEvent(original)
+        vm.onEnterEventName(otherDay.name)
+        advanceUntilIdle()
+        assertEquals(original, vm.bindingModel.value.event)
+        assertEquals(otherDay, vm.bindingModel.value.pendingEventChange)
+        vm.onDismiss()
+        assertEquals(original, vm.bindingModel.value.event)
+        assertNull(vm.bindingModel.value.pendingEventChange)
+
+        vm.onEnterEventName(sameDay.name)
+        advanceUntilIdle()
+        assertEquals(sameDay, vm.bindingModel.value.event)
+        assertNull(vm.bindingModel.value.pendingEventChange)
+    }
+
+    @Test
+    fun suggestionsAndTypedNamesChooseTheSameIdEvenBeyondTheSuggestionLimit() = runTest {
+        for (i in 12 downTo 1) {
+            val id = i.toString().padStart(2, '0')
+            authors.save(Author(AuthorId(id), "Alice"))
+            tags.save(Tag(TagId(id), "Travel"))
+        }
+        val vm = RegisterViewModel(circles, authors, tags, events, repository)
+        vm.onEnterAuthor(null, "Alice")
+        vm.onEnterTag(null, "Travel")
+        advanceUntilIdle()
+        assertEquals(vm.bindingModel.value.authors.single(), authors.fuzzyFind("Ali").first())
+        assertEquals(vm.bindingModel.value.tags.single(), tags.fuzzyFind("Tra").first())
+    }
+
+    @Test
+    fun draftsWithTheSameNewNamesShareIdsOnRegistrationAndEdit() = runTest {
+        val original = book(0)
+        repository.save(original)
+        val edit = edit(original.id)
+        advanceUntilIdle()
+        val day = LocalDate.parse("2026-12-30")
+        val drafts = List(2) { RegisterViewModel(circles, authors, tags, events, repository) }
+        drafts.forEachIndexed { i, vm ->
+            vm.onInputTitle("Draft $i")
+            vm.onEnterAuthor(null, "Alice")
+            vm.onEnterTag(null, "Travel")
+            vm.onEnterEventName("Tokyo")
+            vm.onSelectCircle(Circle.create("Circle"))
+        }
+        edit.onEnterAuthor(null, "Alice")
+        edit.onEnterTag(null, "Travel")
+        edit.onEnterEventName("Tokyo")
+        edit.onSelectCircle(Circle.create("Circle"))
+        advanceUntilIdle()
+        drafts.forEach { it.onEnterEventDate(day, null) }
+        edit.onEnterEventDate(day, null)
+        assertTrue(authors.getAll().isEmpty())
+        assertTrue(events.getAll().isEmpty())
+
+        drafts.forEach {
+            it.onClickRegister()
+            advanceUntilIdle()
+        }
+        edit.onClickSave()
+        advanceUntilIdle()
+        val filter = DoujinshiSearchSpec(
+            circle = circles.getAll().single().id,
+            authors = listOf(authors.getAll().single().id),
+            tags = listOf(tags.getAll().single().id),
+            event = events.getAll().single().id,
+        )
+        assertEquals(setOf("Draft 0", "Draft 1", "Book 0"), repository.search(filter).list.map { it.title }.toSet())
+    }
+
+    @Test
+    fun conflictingEventRegisteredAfterInputRollsBackUntilTheSwitchIsConfirmed() = runTest {
+        val original = book(0)
+        repository.save(original)
+        val edit = edit(original.id)
+        val register = RegisterViewModel(circles, authors, tags, events, repository)
+        advanceUntilIdle()
+        edit.onInputTitle("Edited")
+        edit.onInputCircle("New circle")
+        edit.onEnterEventName("Tokyo")
+        register.onInputTitle("New")
+        register.onEnterEventName("Tokyo")
+        advanceUntilIdle()
+        val day = LocalDate.parse("2026-12-30")
+        edit.onEnterEventDate(day, null)
+        register.onEnterEventDate(day, null)
+        val existing = Event.create("Tokyo", term = null)
+        repository.save(book(1).copy(event = existing))
+        edit.onClickSave()
+        register.onClickRegister()
+        advanceUntilIdle()
+        assertNull(edit.destination.value)
+        assertNull(register.destination.value)
+        assertEquals(original, repository.get(original.id))
+        assertTrue(circles.getAll().isEmpty())
+        assertEquals(2, repository.search().list.size)
+        assertEquals(existing, edit.bindingModel.value?.pendingEventChange)
+        assertEquals(existing, register.bindingModel.value.pendingEventChange)
+        assertEquals(day, edit.bindingModel.value?.event?.term?.start)
+        assertEquals(day, register.bindingModel.value.event?.term?.start)
+
+        edit.onSelectEvent(existing)
+        register.onSelectEvent(existing)
+        edit.onClickSave()
+        register.onClickRegister()
+        advanceUntilIdle()
+        assertEquals(listOf(existing), events.getAll())
+        val found = repository.search(DoujinshiSearchSpec(event = existing.id)).list
+        assertEquals(setOf("Edited", "New", "Book 1"), found.map { it.title }.toSet())
+        assertEquals("New circle", repository.get(original.id)?.circle?.name)
     }
 
     @Test

@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
@@ -40,6 +43,8 @@ import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toLocalDateTime
 import java.time.format.DateTimeFormatter
+
+private val dateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd")
 
 @Composable
 internal fun <T> BookNameInput(
@@ -141,6 +146,7 @@ internal fun BookEventField(
     input: String,
     suggestions: List<Event>,
     showDatePicker: Boolean,
+    pendingEventChange: Event?,
     onInput: (String) -> Unit,
     onSelect: (Event) -> Unit,
     onSubmitName: (String) -> Unit,
@@ -156,6 +162,32 @@ internal fun BookEventField(
                 name = event.name,
                 onRemove = onRemove,
                 onChange = onSubmitName,
+            )
+        }
+        if (pendingEventChange != null) {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("既存のイベントに切り替えますか？") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (event.name == pendingEventChange.name) {
+                            Text("同名のイベントが別の開催日で登録されました。切り替えたあと、もう一度保存してください。")
+                        } else {
+                            Text("切り替えると、この本に表示される開催日が変わります。")
+                        }
+                        Text("変更前「${event.name}」\n${event.displayDates()}")
+                        Text("変更後「${pendingEventChange.name}」\n${pendingEventChange.displayDates()}")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { onSelect(pendingEventChange) }) { Text("切り替える") }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) { Text("キャンセル") }
+                },
             )
         }
     } else {
@@ -199,6 +231,13 @@ internal fun BookEventField(
     }
 }
 
+private fun Event.displayDates(): String {
+    val dates = term ?: return "開催日未設定"
+    val start = dates.start.toJavaLocalDate().format(dateFormatter)
+    if (dates.start == dates.end) return start
+    return "$start ~ ${dates.end.toJavaLocalDate().format(dateFormatter)}"
+}
+
 // Material の日付選択は UTC の午前 0 時を返す。
 private fun LocalDate.toPickerMillis(): Long = atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
 
@@ -220,7 +259,7 @@ internal fun PublicationDateField(
         } else {
             SelectedValue(
                 label = "発行日",
-                text = date.toJavaLocalDate().format(DateTimeFormatter.ofPattern("yyyy/MM/dd")),
+                text = date.toJavaLocalDate().format(dateFormatter),
                 onChange = { choosing = true },
                 onRemove = onRemove,
             )

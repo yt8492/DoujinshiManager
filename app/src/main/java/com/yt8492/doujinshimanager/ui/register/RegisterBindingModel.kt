@@ -23,6 +23,7 @@ data class RegisterBindingModel(
     val suggestedTags: List<Tag>,
     val suggestedEvents: List<Event>,
     val isShowEventDatePicker: Boolean,
+    val pendingEventChange: Event? = null,
 ) {
     companion object {
         fun empty(): RegisterBindingModel {

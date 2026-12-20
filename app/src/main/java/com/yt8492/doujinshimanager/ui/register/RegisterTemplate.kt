@@ -184,6 +184,7 @@ fun RegisterTemplate(
                 input = bindingModel.inputEvent,
                 suggestions = bindingModel.suggestedEvents,
                 showDatePicker = bindingModel.isShowEventDatePicker,
+                pendingEventChange = bindingModel.pendingEventChange,
                 onInput = onInputEvent,
                 onFocus = onFocusEvent,
                 onSelect = onSelectEvent,

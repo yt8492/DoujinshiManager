@@ -10,6 +10,7 @@ import com.yt8492.doujinshimanager.shared.domain.model.Tag
 import com.yt8492.doujinshimanager.shared.domain.repository.AuthorRepository
 import com.yt8492.doujinshimanager.shared.domain.repository.CircleRepository
 import com.yt8492.doujinshimanager.shared.domain.repository.DoujinshiRepository
+import com.yt8492.doujinshimanager.shared.domain.repository.EventDateConflict
 import com.yt8492.doujinshimanager.shared.domain.repository.EventRepository
 import com.yt8492.doujinshimanager.shared.domain.repository.TagRepository
 import com.yt8492.doujinshimanager.ui.bindingmodel.DoujinshiBindingModel
@@ -260,6 +261,7 @@ class RegisterViewModel(
         suggestJob?.cancel()
         viewModelScope.launch {
             val event = eventRepository.findByName(eventName)
+            val current = _bindingModel.value.event
             if (event == null) {
                 _bindingModel.update {
                     it.copy(
@@ -268,9 +270,17 @@ class RegisterViewModel(
                         isShowEventDatePicker = true,
                     )
                 }
+            } else if (current != null && current.term != event.term) {
+                confirmEventChange(event)
             } else {
                 onSelectEvent(event)
             }
+        }
+    }
+
+    private fun confirmEventChange(event: Event) {
+        _bindingModel.update {
+            it.copy(pendingEventChange = event, suggestedEvents = emptyList())
         }
     }
 
@@ -288,6 +298,7 @@ class RegisterViewModel(
                 inputEvent = "",
                 suggestedEvents = emptyList(),
                 isShowEventDatePicker = false,
+                pendingEventChange = null,
             )
         }
     }
@@ -299,6 +310,7 @@ class RegisterViewModel(
                 event = null,
                 inputEvent = "",
                 suggestedEvents = emptyList(),
+                pendingEventChange = null,
             )
         }
     }
@@ -339,6 +351,7 @@ class RegisterViewModel(
         suggestJob?.cancel()
         suggestJob = null
         val current = _bindingModel.value
+        if (current.pendingEventChange != null) return
         viewModelScope.launch {
             val circle = current.circle ?: current.inputCircle.takeIf { it.isNotBlank() }?.let { name ->
                 circleRepository.findByName(name) ?: Circle.create(name)
@@ -352,7 +365,12 @@ class RegisterViewModel(
                 pubDate = current.pubDate,
                 imagePaths = current.imagePaths,
             )
-            doujinshiRepository.save(doujinshi)
+            try {
+                doujinshiRepository.save(doujinshi)
+            } catch (conflict: EventDateConflict) {
+                confirmEventChange(conflict.existing)
+                return@launch
+            }
             _destination.value = PopBackDestination
         }
     }
@@ -368,6 +386,7 @@ class RegisterViewModel(
                 suggestedEvents = listOf(),
                 inputEvent = if (it.event == null) it.inputEvent else "",
                 isShowEventDatePicker = false,
+                pendingEventChange = null,
             )
         }
     }

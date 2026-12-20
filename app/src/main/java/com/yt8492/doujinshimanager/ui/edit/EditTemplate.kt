@@ -203,6 +203,7 @@ fun EditTemplate(
                 input = bindingModel.inputEvent,
                 suggestions = bindingModel.suggestedEvents,
                 showDatePicker = bindingModel.isShowEventDatePicker,
+                pendingEventChange = bindingModel.pendingEventChange,
                 onInput = onInputEvent,
                 onSelect = onSelectEvent,
                 onSubmitName = onEnterEventName,

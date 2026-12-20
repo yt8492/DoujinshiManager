@@ -11,7 +11,6 @@ import com.yt8492.doujinshimanager.shared.domain.repository.CircleRepository
 import com.yt8492.doujinshimanager.shared.domain.repository.DoujinshiRepository
 import com.yt8492.doujinshimanager.shared.domain.repository.EventRepository
 import com.yt8492.doujinshimanager.shared.domain.repository.TagRepository
-import com.yt8492.doujinshimanager.ui.bindingmodel.DoujinshiBindingModel
 import com.yt8492.doujinshimanager.ui.converter.BindingModelConverter
 import com.yt8492.doujinshimanager.ui.converter.DoujinshiSearchSpecConverter
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiPager
@@ -38,9 +37,6 @@ class DoujinshiPickerViewModel(
     private val _bindingModel = MutableStateFlow(SearchBindingModel.empty())
     val bindingModel: StateFlow<SearchBindingModel> = _bindingModel.asStateFlow()
 
-    private val _pickResult = MutableStateFlow<DoujinshiBindingModel?>(null)
-    val pickResult: StateFlow<DoujinshiBindingModel?> = _pickResult.asStateFlow()
-
     private val _isShow = MutableStateFlow(false)
     val isShow: StateFlow<Boolean> = _isShow.asStateFlow()
 
@@ -60,7 +56,6 @@ class DoujinshiPickerViewModel(
 
     fun showDialog() {
         if (_isShow.value) return
-        _pickResult.value = null
         search(_bindingModel.value)
         _isShow.value = true
     }
@@ -71,10 +66,9 @@ class DoujinshiPickerViewModel(
         _isShow.value = false
     }
 
-    fun onClickItem(item: DoujinshiBindingModel) {
+    fun onItemPicked() {
         onDismissDialog()
         _bindingModel.value = SearchBindingModel.empty()
-        _pickResult.value = item
     }
 
     fun loadMore() = pager.loadMore()

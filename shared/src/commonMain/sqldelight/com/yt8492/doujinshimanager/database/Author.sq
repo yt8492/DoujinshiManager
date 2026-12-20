@@ -11,6 +11,7 @@ search:
 SELECT *
 FROM authors
 WHERE name LIKE :searchQuery
+ORDER BY name, id
 LIMIT 10;
 
 findByName:

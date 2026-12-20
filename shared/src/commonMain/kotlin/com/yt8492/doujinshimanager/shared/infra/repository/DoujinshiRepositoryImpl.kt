@@ -142,6 +142,13 @@ class DoujinshiRepositoryImpl(
         )
     }
 
+    // 文字列順と時系列が一致するよう、3.sqm と同じ UTC・小数9桁で保存する。
+    private fun Instant.toDatabaseTimestamp(): String {
+        val seconds = toString().removeSuffix("Z").substringBefore('.')
+        val fraction = nanosecondsOfSecond.toString().padStart(9, '0')
+        return "$seconds.${fraction}Z"
+    }
+
     override suspend fun save(doujinshi: Doujinshi) {
         doujinshiQueries.transaction {
             doujinshiQueries.insertDoujinshi(
@@ -150,7 +157,7 @@ class DoujinshiRepositoryImpl(
                 circle_id = doujinshi.circle?.id?.value,
                 event_id = doujinshi.event?.id?.value,
                 pub_date = doujinshi.pubDate?.toString(),
-                created_at = doujinshi.createdAt.toString()
+                created_at = doujinshi.createdAt.toDatabaseTimestamp(),
             )
             doujinshi.authors.forEach {
                 doujinshiQueries.insertDoujinshisAuthors(

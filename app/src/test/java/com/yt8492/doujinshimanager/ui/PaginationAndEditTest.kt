@@ -117,8 +117,23 @@ class PaginationAndEditTest {
     }
 
     @Test
+    fun saveStoresUtcTimestampsWithNineFractionalDigits() = runTest {
+        val cases = listOf(
+            "2024-08-13T00:00:00+09:00" to "2024-08-12T15:00:00.000000000Z",
+            "2024-08-12T15:00:00.123Z" to "2024-08-12T15:00:00.123000000Z",
+            "2024-08-12T15:00:00.000001Z" to "2024-08-12T15:00:00.000001000Z",
+            "2024-08-12T15:00:00.123456789Z" to "2024-08-12T15:00:00.123456789Z",
+        )
+        cases.forEachIndexed { index, (input, expected) ->
+            val item = book(index).copy(createdAt = Instant.parse(input))
+            repository.save(item)
+            assertEquals(expected, db.doujinshiQueries.findById(item.id.value).executeAsOne().created_at)
+        }
+    }
+
+    @Test
     fun registrationSortRespectsSubMillisecondTimestampsAndLegacyOffsets() = runTest {
-        val times = listOf(
+        val instants = listOf(
             "2024-08-12T14:59:59.999999999Z",
             "2024-08-13T00:00:00+09:00", // 初期のDBマイグレーションで使われた形式
             "2024-08-12T15:00:00Z",
@@ -129,21 +144,20 @@ class PaginationAndEditTest {
             "2024-08-12T16:00:00.000001Z",
             "2024-08-12T16:00:00.000002Z",
             "2024-08-12T16:00:00.000002001Z",
-        )
-        times.forEachIndexed { index, timestamp ->
-            db.doujinshiQueries.insertDoujinshi(book(index).id.value, "Book", null, null, null, timestamp)
+        ).map(Instant::parse)
+        instants.forEachIndexed { index, instant ->
+            repository.save(book(index).copy(createdAt = instant))
         }
-        val instants = times.map(Instant::parse)
         for (key in listOf(DoujinshiSortKey.CREATED_ASC, DoujinshiSortKey.CREATED_DESC)) {
             val order = if (key == DoujinshiSortKey.CREATED_ASC) {
                 compareBy<Int> { instants[it] }
             } else {
                 compareByDescending<Int> { instants[it] }
             }
-            val expected = times.indices.sortedWith(order.thenByDescending { it })
+            val expected = instants.indices.sortedWith(order.thenByDescending { it })
             for (keyword in listOf(null, "Book")) {
                 val spec = DoujinshiSearchSpec(keyword = keyword, sortKey = key)
-                val rows = (0..times.lastIndex / 2).flatMap { repository.search(spec, page = it, size = 2).list }
+                val rows = (0..instants.lastIndex / 2).flatMap { repository.search(spec, page = it, size = 2).list }
                 assertEquals(expected.map { book(it).id }, rows.map { it.id })
                 assertEquals(expected.map { instants[it] }, rows.map { it.createdAt })
             }

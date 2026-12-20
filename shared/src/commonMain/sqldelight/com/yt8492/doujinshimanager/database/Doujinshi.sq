@@ -126,16 +126,7 @@ OFFSET :offset;
 
 insertDoujinshi:
 INSERT INTO doujinshis (id, title, circle_id, event_id, pub_date, created_at)
-VALUES (:id, :title, :circle_id, :event_id, :pub_date,
-  -- 3.sqm と同じ UTC・小数9桁。SQLite の日時関数には秒未満を渡さない。
-  CASE WHEN substr(:created_at, -1) = 'Z' THEN substr(:created_at, 1, 19)
-       ELSE strftime('%Y-%m-%dT%H:%M:%S', substr(:created_at, 1, 19) || substr(:created_at, -6))
-  END || '.' ||
-  substr(CASE WHEN substr(:created_at, 20, 1) = '.'
-              THEN substr(:created_at, 21, length(:created_at) - CASE WHEN substr(:created_at, -1) = 'Z' THEN 21 ELSE 26 END)
-              ELSE ''
-         END || '000000000', 1, 9) || 'Z'
-);
+VALUES (?, ?, ?, ?, ?, ?);
 
 insertDoujinshisAuthors:
 INSERT INTO doujinshis_authors (doujinshi_id, author_id)

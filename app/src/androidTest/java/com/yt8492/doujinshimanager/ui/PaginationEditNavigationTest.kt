@@ -1,5 +1,7 @@
 package com.yt8492.doujinshimanager.ui
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso.pressBack
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import androidx.navigation.compose.rememberNavController
 import com.yt8492.doujinshimanager.ui.search.SearchPage
+import com.yt8492.doujinshimanager.ui.lib.LibrarySortPreference
 import android.os.Looper
 import com.yt8492.doujinshimanager.ui.top.TopViewModel
 import com.yt8492.doujinshimanager.ui.search.SearchViewModel
@@ -39,6 +42,7 @@ class PaginationEditNavigationTest {
     private lateinit var driver: AndroidSqliteDriver
     private lateinit var repository: DoujinshiRepositoryImpl
     private lateinit var circles: CircleRepositoryImpl
+    private lateinit var sortPreferences: SharedPreferences
     private val calls = Collections.synchronizedList(mutableListOf<Pair<Int, Int>>())
     private val circleA = Circle(CircleId("circle-a"), "Circle A")
     private val circleB = Circle(CircleId("circle-b"), "Circle B")
@@ -48,6 +52,8 @@ class PaginationEditNavigationTest {
     @Before
     fun setUp() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        sortPreferences = context.getSharedPreferences("test_library_sort", Context.MODE_PRIVATE)
+        sortPreferences.edit().clear().apply()
         driver = AndroidSqliteDriver(Database.Schema, context, null)
         val db = Database(driver)
         repository = DoujinshiRepositoryImpl(db.doujinshiQueries)
@@ -67,6 +73,7 @@ class PaginationEditNavigationTest {
             }
         }
         overrides = module {
+            single { LibrarySortPreference.from(sortPreferences) }
             single<DoujinshiRepository> { observed }
             single<CircleRepository> { circles }
             single<AuthorRepository> { AuthorRepositoryImpl(db.authorQueries) }
@@ -107,6 +114,9 @@ class PaginationEditNavigationTest {
         compose.onNodeWithContentDescription("編集").performClick()
         compose.onNode(hasText(old) and hasSetTextAction()).performTextReplacement(new)
         compose.onNodeWithContentDescription("保存").performClick()
+        // 編集画面にも同じタイトルがある。詳細に戻ってから、戻る操作がキーボードに消費されないようにする。
+        awaitText("この本のサークルを変更")
+        closeSoftKeyboard()
         compose.onAllNodesWithText(new).onFirst().assertIsDisplayed()
     }
 
@@ -141,6 +151,37 @@ class PaginationEditNavigationTest {
             assertNull(repository.get(DoujinshiId("book-099"))?.circle)
             assertEquals(circleA, repository.get(DoujinshiId("book-098"))?.circle)
         }
+    }
+
+    @Test
+    fun sortingRestartsAtTheTopAndKeepsTheSelectedOrderAcrossScreens() {
+        start()
+        reachSecondPage()
+        scrollTo(45)
+        compose.onNodeWithContentDescription("並び替え").performClick()
+        compose.onNodeWithText("登録日時（新しい順）").assertIsSelected()
+        compose.onNodeWithText("タイトル（昇順）").performClick()
+        awaitText("Book 0")
+        compose.onNodeWithText("Book 0").assertIsDisplayed()
+        assertEquals(DoujinshiSortKey.TITLE_ASC, LibrarySortPreference.from(sortPreferences).sortKey)
+
+        scrollTo(12)
+        compose.onNodeWithContentDescription("同人誌を検索する").performClick()
+        awaitText("Book 0")
+        compose.onNode(hasSetTextAction()).performTextInput("Book 1")
+        closeSoftKeyboard()
+        compose.onNodeWithContentDescription("並び替え").performClick()
+        compose.onNodeWithText("タイトル（昇順）").assertIsSelected()
+        compose.onNodeWithText("タイトル（降順）").performClick()
+        awaitText("Book 19")
+        compose.onNode(hasSetTextAction()).assertTextEquals("Book 1")
+        compose.onNodeWithText("Book 19").assertIsDisplayed()
+        pressBack()
+        awaitText("Book 99")
+        compose.onNodeWithText("Book 99").assertIsDisplayed()
+        compose.onNodeWithContentDescription("並び替え").performClick()
+        compose.onNodeWithText("タイトル（降順）").assertIsSelected()
+        assertEquals(DoujinshiSortKey.TITLE_DESC, LibrarySortPreference.from(sortPreferences).sortKey)
     }
 
     @Test

@@ -82,6 +82,7 @@ class SearchReadRegressionTest {
             keywordQuery = null, circleId = null, eventId = null,
             authorsIsEmpty = true, authorIds = emptyList(), tagsIsEmpty = true,
             tagIds = emptyList(), tagsCount = 0, startDate = null, endDate = null,
+            sortKey = DoujinshiSortKey.CREATED_DESC.name,
             limit = 31, offset = 0,
         ).executeAsList()
         println("31 selected books produced ${rows.size} SQLite rows in ${(System.nanoTime() - start) / 1_000_000} ms")

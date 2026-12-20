@@ -2,12 +2,15 @@ package com.yt8492.doujinshimanager.ui.top
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSearchSpec
+import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSortKey
 import com.yt8492.doujinshimanager.shared.domain.repository.DoujinshiRepository
 import com.yt8492.doujinshimanager.ui.bindingmodel.DoujinshiBindingModel
 import com.yt8492.doujinshimanager.ui.converter.BindingModelConverter
 import com.yt8492.doujinshimanager.ui.detail.DetailDestination
 import com.yt8492.doujinshimanager.ui.lib.Destination
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiPager
+import com.yt8492.doujinshimanager.ui.lib.LibrarySortPreference
 import com.yt8492.doujinshimanager.ui.register.RegisterDestination
 import com.yt8492.doujinshimanager.ui.search.SearchDestination
 import com.yt8492.doujinshimanager.ui.setting.SettingDestination
@@ -21,8 +24,9 @@ import kotlinx.coroutines.flow.update
 class TopViewModel(
     private val doujinshiRepository: DoujinshiRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val sortPreference: LibrarySortPreference = LibrarySortPreference(),
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(TopUiState.init())
+    private val _uiState = MutableStateFlow(TopUiState.init(sortPreference.sortKey))
     val uiState: StateFlow<TopUiState> = _uiState.asStateFlow()
 
     private val _destination = MutableStateFlow<Destination?>(null)
@@ -43,7 +47,18 @@ class TopViewModel(
         }
     }
 
-    fun load() = pager.refresh()
+    fun load() {
+        val sortKey = sortPreference.sortKey
+        val changed = sortKey != _uiState.value.sortKey
+        if (changed) _uiState.update { it.copy(sortKey = sortKey) }
+        pager.refresh(DoujinshiSearchSpec(sortKey = sortKey), reset = changed)
+    }
+
+    fun onSortChange(sortKey: DoujinshiSortKey) {
+        if (sortKey == _uiState.value.sortKey) return
+        sortPreference.sortKey = sortKey
+        load()
+    }
 
     fun loadMore() = pager.loadMore()
 

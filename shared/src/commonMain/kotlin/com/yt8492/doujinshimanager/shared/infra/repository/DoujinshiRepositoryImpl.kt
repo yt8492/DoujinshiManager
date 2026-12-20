@@ -37,6 +37,7 @@ class DoujinshiRepositoryImpl(
                 tagsCount = searchSpec.tags.distinct().size.toLong(),
                 startDate = searchSpec.pubTerm?.start?.toString(),
                 endDate = searchSpec.pubTerm?.end?.toString(),
+                sortKey = searchSpec.sortKey.name,
                 limit = size.toLong() + 1,
                 offset = page.toLong() * size,
             ).executeAsList()

@@ -7,6 +7,7 @@ import com.yt8492.doujinshimanager.shared.domain.model.AuthorId
 import com.yt8492.doujinshimanager.shared.domain.model.Circle
 import com.yt8492.doujinshimanager.shared.domain.model.CircleId
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSearchSpec
+import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSortKey
 import com.yt8492.doujinshimanager.shared.domain.model.Event
 import com.yt8492.doujinshimanager.shared.domain.model.EventId
 import com.yt8492.doujinshimanager.shared.domain.model.Tag
@@ -23,6 +24,7 @@ import com.yt8492.doujinshimanager.ui.detail.DetailDestination
 import com.yt8492.doujinshimanager.ui.lib.Destination
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiLoadError
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiPager
+import com.yt8492.doujinshimanager.ui.lib.LibrarySortPreference
 import com.yt8492.doujinshimanager.ui.lib.PopBackDestination
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,6 +48,7 @@ class SearchViewModel(
     private val tagRepository: TagRepository,
     private val eventRepository: EventRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val sortPreference: LibrarySortPreference = LibrarySortPreference(initialSearchSpec.sortKey),
 ) : ViewModel() {
     private val _bindingModel = MutableStateFlow(SearchBindingModel.empty().copy(
         title = initialSearchSpec.keyword.orEmpty(),
@@ -54,7 +57,7 @@ class SearchViewModel(
         tags = initialSearchSpec.tags.map { Tag(it, "") },
         event = initialSearchSpec.event?.let { Event(it, "", null) },
         pubTerm = initialSearchSpec.pubTerm,
-        sortKey = initialSearchSpec.sortKey,
+        sortKey = sortPreference.sortKey,
     ))
     val bindingModel: StateFlow<SearchBindingModel> = _bindingModel.asStateFlow()
 
@@ -84,13 +87,27 @@ class SearchViewModel(
     }
 
     init {
-        pager.refresh(initialSearchSpec)
+        pager.refresh(initialSearchSpec.copy(sortKey = sortPreference.sortKey))
         loadFilterMetadata()
     }
 
     fun refresh() {
         loadFilterMetadata(force = true)
-        pager.refresh()
+        if (sortPreference.sortKey != _bindingModel.value.sortKey) {
+            applySort(sortPreference.sortKey)
+        } else {
+            pager.refresh()
+        }
+    }
+
+    fun onSortChange(sortKey: DoujinshiSortKey) {
+        if (sortKey == _bindingModel.value.sortKey) return
+        sortPreference.sortKey = sortKey
+        applySort(sortKey)
+    }
+
+    private fun applySort(sortKey: DoujinshiSortKey) {
+        search(_bindingModel.updateAndGet { it.copy(sortKey = sortKey) })
     }
 
     fun retry() {

@@ -17,11 +17,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSortKey
 import com.yt8492.doujinshimanager.ui.bindingmodel.DoujinshiBindingModel
 import com.yt8492.doujinshimanager.ui.component.DoujinshiListItem
+import com.yt8492.doujinshimanager.ui.component.LibrarySortMenu
 import com.yt8492.doujinshimanager.ui.component.PaginationEffect
 import com.yt8492.doujinshimanager.ui.component.PaginationStatus
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiLoadError
@@ -30,6 +33,8 @@ import com.yt8492.doujinshimanager.ui.lib.DoujinshiLoadError
 @Composable
 fun TopTemplate(
     bindingModel: TopBindingModel,
+    sortKey: DoujinshiSortKey,
+    onSortChange: (DoujinshiSortKey) -> Unit,
     loadMore: () -> Unit,
     onClickItem: (DoujinshiBindingModel) -> Unit,
     onClickSearch: () -> Unit,
@@ -47,6 +52,7 @@ fun TopTemplate(
                     Text(text = "ベッドの下")
                 },
                 actions = {
+                    LibrarySortMenu(sortKey, onSortChange)
                     IconButton(
                         onClick = onClickSearch,
                     ) {
@@ -75,7 +81,7 @@ fun TopTemplate(
             }
         }
     ) { paddingValues ->
-        val listState = rememberLazyListState()
+        val listState = key(sortKey) { rememberLazyListState() }
         PaginationEffect(
             listState, bindingModel.list.size, bindingModel.hasNextPage,
             !refreshing && !loadingMore && loadError == null, loadMore,
@@ -86,7 +92,7 @@ fun TopTemplate(
                 .padding(paddingValues)
                 .fillMaxWidth()
         ) {
-            if (bindingModel.list.isEmpty()) {
+            if (bindingModel.list.isEmpty() && !refreshing && loadError == null) {
                 item {
                     Text(
                         text = "同人誌が登録されていません",
@@ -106,7 +112,8 @@ fun TopTemplate(
                     onClick = onClickItem,
                 )
             }
-            item(key = "pagination-status") {
+            // 初回の読み込み表示が末尾に移るとき、スクロール位置が追従しないようにする。
+            item {
                 PaginationStatus(refreshing || loadingMore, loadError, onRetry)
             }
         }

@@ -30,6 +30,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
@@ -38,12 +39,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import com.yt8492.doujinshimanager.shared.domain.model.Author
 import com.yt8492.doujinshimanager.shared.domain.model.Circle
+import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSortKey
 import com.yt8492.doujinshimanager.shared.domain.model.Event
 import com.yt8492.doujinshimanager.shared.domain.model.Tag
 import com.yt8492.doujinshimanager.ui.bindingmodel.DoujinshiBindingModel
 import com.yt8492.doujinshimanager.ui.component.DeletableTextBox
 import com.yt8492.doujinshimanager.ui.component.DoujinshiListItem
 import com.yt8492.doujinshimanager.ui.component.InputSection
+import com.yt8492.doujinshimanager.ui.component.LibrarySortMenu
 import com.yt8492.doujinshimanager.ui.component.PaginationEffect
 import com.yt8492.doujinshimanager.ui.component.PaginationStatus
 import com.yt8492.doujinshimanager.ui.theme.DoujinshiManagerTheme
@@ -71,6 +74,7 @@ fun SearchTemplate(
     onDismiss: () -> Unit,
     onBackPress: () -> Unit,
     onRetry: () -> Unit = {},
+    onSortChange: ((DoujinshiSortKey) -> Unit)? = null,
 ) {
     Scaffold(
         topBar = {
@@ -105,6 +109,9 @@ fun SearchTemplate(
                     }
                 },
                 actions = {
+                    if (onSortChange != null) {
+                        LibrarySortMenu(bindingModel.sortKey, onSortChange)
+                    }
                     IconButton(onClick = toggleShowSearchOption) {
                         Icon(
                             imageVector = Icons.Default.Tune,
@@ -138,7 +145,7 @@ fun SearchTemplate(
                     onDismiss = onDismiss,
                 )
             }
-            val listState = rememberLazyListState()
+            val listState = key(bindingModel.sortKey) { rememberLazyListState() }
             PaginationEffect(
                 listState, bindingModel.searchResult.size, bindingModel.hasNextPage,
                 !bindingModel.refreshing && !bindingModel.loadingMore && bindingModel.loadError == null, loadMore,
@@ -149,7 +156,7 @@ fun SearchTemplate(
                     .padding(horizontal = 16.dp)
                     .fillMaxWidth(),
             ) {
-                if (bindingModel.searchResult.isEmpty()) {
+                if (bindingModel.searchResult.isEmpty() && !bindingModel.refreshing && bindingModel.loadError == null) {
                     item {
                         Text(
                             text = "同人誌が見つかりませんでした",
@@ -169,7 +176,8 @@ fun SearchTemplate(
                         onClick = onClickItem,
                     )
                 }
-                item(key = "pagination-status") {
+                // 初回の読み込み表示が末尾に移るとき、スクロール位置が追従しないようにする。
+                item {
                     PaginationStatus(bindingModel.refreshing || bindingModel.loadingMore, bindingModel.loadError, onRetry)
                 }
             }

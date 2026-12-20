@@ -11,6 +11,7 @@ import com.yt8492.doujinshimanager.ui.edit.EditViewModel
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiLoadError
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiPageState
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiPager
+import com.yt8492.doujinshimanager.ui.lib.LibrarySortPreference
 import com.yt8492.doujinshimanager.ui.lib.PopBackDestination
 import com.yt8492.doujinshimanager.ui.search.SearchViewModel
 import com.yt8492.doujinshimanager.ui.top.TopViewModel
@@ -78,6 +79,136 @@ class PaginationAndEditTest {
         assertEquals(listOf(true, true, true, false), results.map { it.hasNextPage })
         assertEquals((100 downTo 0).map { book(it).id }, results.flatMap { it.list }.map { it.id })
         assertTrue(repository.search(page = 4).list.isEmpty())
+    }
+
+    @Test
+    fun allSortOrdersApplyBeforePaginationWithUnsetFieldsLast() = runTest {
+        circles.save(circleA)
+        circles.save(circleB)
+        val early = LocalDate.parse("2025-01-01")
+        val late = LocalDate.parse("2026-01-01")
+        val middle = Instant.parse("2026-10-17T00:00:00.500Z")
+        val newest = Instant.parse("2026-10-18T00:00:00Z")
+        repository.save(book(0).copy(title = "Book b", circle = circleB, pubDate = early, createdAt = middle))
+        repository.save(book(1).copy(title = "Book A", pubDate = late, createdAt = newest))
+        repository.save(book(2).copy(title = "Book C", circle = circleA))
+        repository.save(book(3).copy(title = "Book b", circle = circleB, pubDate = early, createdAt = middle))
+        repository.save(book(4).copy(title = "Other", createdAt = newest))
+
+        val orders = mapOf(
+            DoujinshiSortKey.CREATED_DESC to listOf(1, 3, 0, 2),
+            DoujinshiSortKey.CREATED_ASC to listOf(2, 3, 0, 1),
+            DoujinshiSortKey.TITLE_ASC to listOf(1, 3, 0, 2),
+            DoujinshiSortKey.TITLE_DESC to listOf(2, 3, 0, 1),
+            DoujinshiSortKey.CIRCLE_ASC to listOf(2, 3, 0, 1),
+            DoujinshiSortKey.CIRCLE_DESC to listOf(3, 0, 2, 1),
+            DoujinshiSortKey.PUB_ASC to listOf(3, 0, 1, 2),
+            DoujinshiSortKey.PUB_DESC to listOf(1, 3, 0, 2),
+        )
+        for (key in DoujinshiSortKey.entries) {
+            val spec = DoujinshiSearchSpec(keyword = "Book", sortKey = key)
+            val first = repository.search(spec, page = 0, size = 2)
+            val second = repository.search(spec, page = 1, size = 2)
+            assertTrue(first.hasNextPage)
+            assertFalse(second.hasNextPage)
+            assertEquals(key.name, orders.getValue(key).map { book(it).id }, (first.list + second.list).map { it.id })
+        }
+    }
+
+    @Test
+    fun registrationSortRespectsSubMillisecondTimestampsAndLegacyOffsets() = runTest {
+        val times = listOf(
+            "2024-08-13T00:00:00+09:00", // 初期のDBマイグレーションで使われた形式
+            "2024-08-12T16:00:00Z",
+            "2024-08-12T16:00:00.000001Z",
+            "2024-08-12T16:00:00.000002Z",
+            "2024-08-12T16:00:00.000002001Z",
+        )
+        times.forEachIndexed { index, timestamp ->
+            db.doujinshiQueries.insertDoujinshi(book(index).id.value, "Book", null, null, null, timestamp)
+        }
+        val ascending = repository.search(DoujinshiSearchSpec(sortKey = DoujinshiSortKey.CREATED_ASC))
+        assertEquals(times.map(Instant::parse), ascending.list.map { it.createdAt })
+        assertEquals(times.reversed().map(Instant::parse), repository.search().list.map { it.createdAt })
+    }
+
+    @Test
+    fun changingSortDiscardsPendingAppendAndResetsOnlyWhenTheOrderChanges() = runTest {
+        seed(101)
+        val controlled = ControlledRepository(repository)
+        val saved = mutableListOf<DoujinshiSortKey>()
+        val preference = LibrarySortPreference { saved.add(it) }
+        val vm = TopViewModel(controlled, Dispatchers.Main, preference)
+        vm.load()
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+        val gate = CompletableDeferred<Unit>()
+        controlled.gate = gate
+        vm.loadMore()
+        runCurrent()
+
+        vm.onSortChange(DoujinshiSortKey.TITLE_ASC)
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        val sorted = (0..100).map(::book).sortedBy { it.title }
+        assertEquals(0, vm.uiState.value.bindingModel.page)
+        assertEquals(sorted.take(30).map { it.id }, vm.uiState.value.bindingModel.list.map { it.id })
+        vm.loadMore()
+        advanceUntilIdle()
+        vm.onSortChange(DoujinshiSortKey.TITLE_ASC)
+        advanceUntilIdle()
+        assertEquals(listOf(DoujinshiSortKey.TITLE_ASC), saved)
+        assertEquals(listOf(0, 1, 2, 0, 1), controlled.calls.map { it.second })
+        assertEquals(sorted.take(60).map { it.id }, vm.uiState.value.bindingModel.list.map { it.id })
+        vm.load()
+        advanceUntilIdle()
+        assertEquals(DoujinshiSortKey.TITLE_ASC, controlled.calls.last().first.sortKey)
+        assertEquals(60, controlled.calls.last().third)
+    }
+
+    @Test
+    fun sortIsSharedWithSearchAndPreservesFiltersAcrossRetryAndResume() = runTest {
+        circles.save(circleA)
+        for (i in 0..60) repository.save(book(i).copy(circle = circleA))
+        repository.save(book(70))
+        repository.save(book(71).copy(title = "Other", circle = circleA))
+        val preference = LibrarySortPreference(DoujinshiSortKey.TITLE_ASC)
+        val top = TopViewModel(repository, Dispatchers.Main, preference)
+        top.load()
+        advanceUntilIdle()
+        top.loadMore()
+        advanceUntilIdle()
+
+        val spec = DoujinshiSearchSpec(keyword = "Book", circle = circleA.id)
+        val controlled = ControlledRepository(repository)
+        val search = SearchViewModel(spec, controlled, circles, authors, tags, events, Dispatchers.Main, preference)
+        advanceUntilIdle()
+        assertEquals(spec.copy(sortKey = DoujinshiSortKey.TITLE_ASC), controlled.calls.single().first)
+        search.loadMore()
+        advanceUntilIdle()
+        controlled.fail = true
+        search.onSortChange(DoujinshiSortKey.TITLE_DESC)
+        advanceUntilIdle()
+        assertEquals(DoujinshiLoadError.REFRESH, search.bindingModel.value.loadError)
+        search.retry()
+        advanceUntilIdle()
+        assertEquals(0, search.bindingModel.value.page)
+        assertEquals(30, search.bindingModel.value.searchResult.size)
+        search.loadMore()
+        advanceUntilIdle()
+        search.refresh()
+        advanceUntilIdle()
+        assertEquals(spec.copy(sortKey = DoujinshiSortKey.TITLE_DESC), controlled.calls.last().first)
+        val sorted = (0..60).map(::book).sortedByDescending { it.title }
+        assertEquals(sorted.take(60).map { it.id }, search.bindingModel.value.searchResult.map { it.id })
+
+        top.load()
+        advanceUntilIdle()
+        assertEquals(DoujinshiSortKey.TITLE_DESC, top.uiState.value.sortKey)
+        assertEquals(0, top.uiState.value.bindingModel.page)
+        assertEquals("Other", top.uiState.value.bindingModel.list.first().title)
     }
 
     @Test

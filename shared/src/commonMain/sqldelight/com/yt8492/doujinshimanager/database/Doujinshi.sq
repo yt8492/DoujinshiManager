@@ -55,7 +55,29 @@ AND (:tagsIsEmpty OR doujinshis.id IN (
 ))
 AND (:startDate ISNULL OR :startDate <= doujinshis.pub_date)
 AND (:endDate ISNULL OR doujinshis.pub_date <= :endDate)
-ORDER BY doujinshis.created_at DESC, doujinshis.id DESC
+ORDER BY
+  -- サークル・発行日の未設定は昇順でも降順でも末尾に置く。
+  CASE
+    WHEN (:sortKey = 'CIRCLE_ASC' OR :sortKey = 'CIRCLE_DESC') AND circles.name IS NULL THEN 1
+    WHEN (:sortKey = 'PUB_ASC' OR :sortKey = 'PUB_DESC') AND doujinshis.pub_date IS NULL THEN 1
+    ELSE 0
+  END,
+  -- 旧データの時差を考慮し、ミリ秒未満の差は末尾の Z を除いた ISO 文字列で比較する。
+  CASE WHEN :sortKey = 'CREATED_ASC' THEN julianday(doujinshis.created_at) END ASC,
+  CASE WHEN :sortKey = 'CREATED_DESC' THEN julianday(doujinshis.created_at) END DESC,
+  CASE :sortKey
+    WHEN 'CREATED_ASC' THEN rtrim(doujinshis.created_at, 'Z')
+    WHEN 'TITLE_ASC' THEN doujinshis.title
+    WHEN 'CIRCLE_ASC' THEN circles.name
+    WHEN 'PUB_ASC' THEN doujinshis.pub_date
+  END COLLATE NOCASE ASC,
+  CASE :sortKey
+    WHEN 'CREATED_DESC' THEN rtrim(doujinshis.created_at, 'Z')
+    WHEN 'TITLE_DESC' THEN doujinshis.title
+    WHEN 'CIRCLE_DESC' THEN circles.name
+    WHEN 'PUB_DESC' THEN doujinshis.pub_date
+  END COLLATE NOCASE DESC,
+  doujinshis.id DESC
 LIMIT :limit OFFSET :offset;
 
 findAuthorsForBooks:

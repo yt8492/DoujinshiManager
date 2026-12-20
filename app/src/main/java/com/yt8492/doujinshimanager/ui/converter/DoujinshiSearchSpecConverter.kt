@@ -8,7 +8,7 @@ object DoujinshiSearchSpecConverter {
         bindingModel: SearchBindingModel,
     ): DoujinshiSearchSpec {
         return DoujinshiSearchSpec(
-            keyword = bindingModel.title,
+            keyword = bindingModel.title.ifEmpty { null },
             circle = bindingModel.circle?.id,
             event = bindingModel.event?.id,
             authors = bindingModel.authors.map { it.id },

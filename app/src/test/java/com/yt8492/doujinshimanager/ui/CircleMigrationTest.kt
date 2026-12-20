@@ -16,8 +16,9 @@ class CircleMigrationTest {
     fun versionTwoMigrationMatchesKotlinWhitespaceAndPreservesEveryBookRelation() = runBlocking {
         JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
             driver.execute(null, "PRAGMA foreign_keys=ON", 0)
-            // v2 and v3 have the same tables; only the data migration differs.
+            // Recreate the v2 schema without the index introduced in v4.
             Database.Schema.create(driver)
+            driver.execute(null, "DROP INDEX doujinshi_recent", 0)
             val db = Database(driver)
             val books = DoujinshiRepositoryImpl(db.doujinshiQueries)
             val circles = CircleRepositoryImpl(db.circleQueries)
@@ -39,7 +40,7 @@ class CircleMigrationTest {
                     Instant.fromEpochSeconds(index.toLong()),
                 ).also { books.save(it) }
             }
-            assertEquals(3L, Database.Schema.version)
+            assertEquals(4L, Database.Schema.version)
             db.transaction { Database.Schema.migrate(driver, 2, Database.Schema.version) }
             originals.forEach { original ->
                 val expected = if (original.circle!!.name.isBlank()) original.copy(circle = null) else original

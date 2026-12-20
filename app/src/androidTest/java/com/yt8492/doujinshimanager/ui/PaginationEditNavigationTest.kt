@@ -154,6 +154,27 @@ class PaginationEditNavigationTest {
     }
 
     @Test
+    fun registrationDefersThePickerSearchUntilCopyAndRetriesOffTheUiThread() {
+        start()
+        val before = requests()
+        compose.onNodeWithContentDescription("同人誌を登録する").performClick()
+        awaitText("コピー")
+        compose.waitForIdle()
+        assertEquals(before, requests())
+        failNextSearch = true
+        compose.onNodeWithText("コピー").performClick()
+        awaitText("再試行")
+        compose.onNodeWithText("再試行").performClick()
+        awaitText("Book 100")
+        assertEquals(listOf(0 to 30, 0 to 30), requests().drop(before.size))
+        compose.onNodeWithText("Book 100").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasSetTextAction() and hasText("Book 100")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Circle A").assertIsDisplayed()
+    }
+
+    @Test
     fun sortingRestartsAtTheTopAndKeepsTheSelectedOrderAcrossScreens() {
         start()
         reachSecondPage()

@@ -35,7 +35,8 @@ fun DoujinshiPickerDialog(
             onClickItem = viewModel::onClickItem,
             loadMore = viewModel::loadMore,
             onDismiss = viewModel::onDismissSuggest,
-            onBackPress = viewModel::onDismissSuggest,
+            onBackPress = viewModel::onDismissDialog,
+            onRetry = viewModel::retry,
         )
     }
 }

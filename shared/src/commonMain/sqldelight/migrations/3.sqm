@@ -1,0 +1,11 @@
+-- UTC の秒と小数部を別々に変換し、ミリ秒への丸めと桁数の違いによる逆転を防ぐ。
+UPDATE doujinshis SET created_at =
+  CASE WHEN substr(created_at, -1) = 'Z' THEN substr(created_at, 1, 19)
+       ELSE strftime('%Y-%m-%dT%H:%M:%S', substr(created_at, 1, 19) || substr(created_at, -6))
+  END || '.' ||
+  substr(CASE WHEN substr(created_at, 20, 1) = '.'
+              THEN substr(created_at, 21, length(created_at) - CASE WHEN substr(created_at, -1) = 'Z' THEN 21 ELSE 26 END)
+              ELSE ''
+         END || '000000000', 1, 9) || 'Z';
+
+CREATE INDEX doujinshi_recent ON doujinshis(created_at DESC, id DESC);

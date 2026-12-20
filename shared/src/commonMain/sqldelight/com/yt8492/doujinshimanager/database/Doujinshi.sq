@@ -33,9 +33,20 @@ CREATE TABLE doujinshis_images (
 );
 
 CREATE INDEX doujinshi_title ON doujinshis(title);
+CREATE INDEX doujinshi_recent ON doujinshis(created_at DESC, id DESC);
 
 countByCircle:
 SELECT COUNT(*) FROM doujinshis WHERE circle_id = :circleId;
+
+-- 絞り込みなしの既定順では、インデックスから必要なページだけを読む。
+findRecent:
+SELECT doujinshis.*, circles.id AS circleId, circles.name AS circleName,
+       events.id AS eventId, events.name AS eventName, events.start_at, events.end_at
+FROM doujinshis
+LEFT OUTER JOIN circles ON doujinshis.circle_id = circles.id
+LEFT OUTER JOIN events ON doujinshis.event_id = events.id
+ORDER BY doujinshis.created_at DESC, doujinshis.id DESC
+LIMIT :limit OFFSET :offset;
 
 find:
 SELECT doujinshis.*, circles.id AS circleId, circles.name AS circleName,
@@ -62,17 +73,14 @@ ORDER BY
     WHEN (:sortKey = 'PUB_ASC' OR :sortKey = 'PUB_DESC') AND doujinshis.pub_date IS NULL THEN 1
     ELSE 0
   END,
-  -- 旧データの時差を考慮し、ミリ秒未満の差は末尾の Z を除いた ISO 文字列で比較する。
-  CASE WHEN :sortKey = 'CREATED_ASC' THEN julianday(doujinshis.created_at) END ASC,
-  CASE WHEN :sortKey = 'CREATED_DESC' THEN julianday(doujinshis.created_at) END DESC,
   CASE :sortKey
-    WHEN 'CREATED_ASC' THEN rtrim(doujinshis.created_at, 'Z')
+    WHEN 'CREATED_ASC' THEN doujinshis.created_at
     WHEN 'TITLE_ASC' THEN doujinshis.title
     WHEN 'CIRCLE_ASC' THEN circles.name
     WHEN 'PUB_ASC' THEN doujinshis.pub_date
   END COLLATE NOCASE ASC,
   CASE :sortKey
-    WHEN 'CREATED_DESC' THEN rtrim(doujinshis.created_at, 'Z')
+    WHEN 'CREATED_DESC' THEN doujinshis.created_at
     WHEN 'TITLE_DESC' THEN doujinshis.title
     WHEN 'CIRCLE_DESC' THEN circles.name
     WHEN 'PUB_DESC' THEN doujinshis.pub_date
@@ -118,7 +126,16 @@ OFFSET :offset;
 
 insertDoujinshi:
 INSERT INTO doujinshis (id, title, circle_id, event_id, pub_date, created_at)
-VALUES (?, ?, ?, ?, ?, ?);
+VALUES (:id, :title, :circle_id, :event_id, :pub_date,
+  -- 3.sqm と同じ UTC・小数9桁。SQLite の日時関数には秒未満を渡さない。
+  CASE WHEN substr(:created_at, -1) = 'Z' THEN substr(:created_at, 1, 19)
+       ELSE strftime('%Y-%m-%dT%H:%M:%S', substr(:created_at, 1, 19) || substr(:created_at, -6))
+  END || '.' ||
+  substr(CASE WHEN substr(:created_at, 20, 1) = '.'
+              THEN substr(:created_at, 21, length(:created_at) - CASE WHEN substr(:created_at, -1) = 'Z' THEN 21 ELSE 26 END)
+              ELSE ''
+         END || '000000000', 1, 9) || 'Z'
+);
 
 insertDoujinshisAuthors:
 INSERT INTO doujinshis_authors (doujinshi_id, author_id)

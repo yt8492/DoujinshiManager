@@ -13,6 +13,7 @@ import com.yt8492.doujinshimanager.ui.lib.DoujinshiPageState
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiPager
 import com.yt8492.doujinshimanager.ui.lib.LibrarySortPreference
 import com.yt8492.doujinshimanager.ui.lib.PopBackDestination
+import com.yt8492.doujinshimanager.ui.register.DoujinshiPickerViewModel
 import com.yt8492.doujinshimanager.ui.search.SearchViewModel
 import com.yt8492.doujinshimanager.ui.top.TopViewModel
 import kotlinx.coroutines.*
@@ -118,7 +119,12 @@ class PaginationAndEditTest {
     @Test
     fun registrationSortRespectsSubMillisecondTimestampsAndLegacyOffsets() = runTest {
         val times = listOf(
+            "2024-08-12T14:59:59.999999999Z",
             "2024-08-13T00:00:00+09:00", // 初期のDBマイグレーションで使われた形式
+            "2024-08-12T15:00:00Z",
+            "2024-08-12T10:00:00.000000001-05:00",
+            "2024-08-12T15:00:00.000001Z",
+            "2024-08-13T00:00:00.000001001+09:00",
             "2024-08-12T16:00:00Z",
             "2024-08-12T16:00:00.000001Z",
             "2024-08-12T16:00:00.000002Z",
@@ -127,9 +133,69 @@ class PaginationAndEditTest {
         times.forEachIndexed { index, timestamp ->
             db.doujinshiQueries.insertDoujinshi(book(index).id.value, "Book", null, null, null, timestamp)
         }
-        val ascending = repository.search(DoujinshiSearchSpec(sortKey = DoujinshiSortKey.CREATED_ASC))
-        assertEquals(times.map(Instant::parse), ascending.list.map { it.createdAt })
-        assertEquals(times.reversed().map(Instant::parse), repository.search().list.map { it.createdAt })
+        val instants = times.map(Instant::parse)
+        for (key in listOf(DoujinshiSortKey.CREATED_ASC, DoujinshiSortKey.CREATED_DESC)) {
+            val order = if (key == DoujinshiSortKey.CREATED_ASC) {
+                compareBy<Int> { instants[it] }
+            } else {
+                compareByDescending<Int> { instants[it] }
+            }
+            val expected = times.indices.sortedWith(order.thenByDescending { it })
+            for (keyword in listOf(null, "Book")) {
+                val spec = DoujinshiSearchSpec(keyword = keyword, sortKey = key)
+                val rows = (0..times.lastIndex / 2).flatMap { repository.search(spec, page = it, size = 2).list }
+                assertEquals(expected.map { book(it).id }, rows.map { it.id })
+                assertEquals(expected.map { instants[it] }, rows.map { it.createdAt })
+            }
+        }
+    }
+
+    @Test
+    fun pickerLoadsOnDemandAndDiscardsStalePagesAfterFilteringAndClosing() = runTest {
+        seed(101)
+        val controlled = ControlledRepository(repository)
+        val picker = DoujinshiPickerViewModel(controlled, circles, authors, tags, events, Dispatchers.Main)
+        advanceUntilIdle()
+        assertTrue(controlled.calls.isEmpty())
+        picker.showDialog()
+        advanceUntilIdle()
+        assertEquals(DoujinshiSearchSpec(), controlled.calls.single().first)
+        val gate = CompletableDeferred<Unit>()
+        controlled.gate = gate
+        repeat(3) { picker.loadMore() }
+        runCurrent()
+        assertTrue(picker.bindingModel.value.loadingMore)
+        picker.onInputTitle("Book 100")
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(0, 1, 0), controlled.calls.map { it.second })
+        assertEquals(book(100).id, picker.bindingModel.value.searchResult.single().id)
+
+        val pending = CompletableDeferred<Unit>()
+        controlled.gate = pending
+        picker.onInputTitle("Book 1")
+        runCurrent()
+        picker.onDismissDialog()
+        pending.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(picker.bindingModel.value.refreshing)
+        assertTrue(picker.bindingModel.value.searchResult.isEmpty())
+        controlled.fail = true
+        picker.showDialog()
+        advanceUntilIdle()
+        assertEquals(DoujinshiLoadError.REFRESH, picker.bindingModel.value.loadError)
+        picker.retry()
+        advanceUntilIdle()
+        assertEquals("Book 1", controlled.calls.last().first.keyword)
+        val picked = picker.bindingModel.value.searchResult.first()
+        picker.onClickItem(picked)
+        assertEquals(picked, picker.pickResult.value)
+        assertFalse(picker.isShow.value)
+        picker.showDialog()
+        advanceUntilIdle()
+        assertEquals(DoujinshiSearchSpec(), controlled.calls.last().first)
+        assertEquals(30, picker.bindingModel.value.searchResult.size)
     }
 
     @Test

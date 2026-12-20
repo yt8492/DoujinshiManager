@@ -1,6 +1,7 @@
 package com.yt8492.doujinshimanager.shared.infra.repository
 
 import com.yt8492.doujinshimanager.database.DoujinshiQueries
+import com.yt8492.doujinshimanager.database.Find
 import com.yt8492.doujinshimanager.shared.domain.model.Author
 import com.yt8492.doujinshimanager.shared.domain.model.AuthorId
 import com.yt8492.doujinshimanager.shared.domain.model.Circle
@@ -26,21 +27,28 @@ class DoujinshiRepositoryImpl(
 
     override suspend fun search(searchSpec: DoujinshiSearchSpec, page: Int, size: Int): DoujinshiSearchResult {
         return doujinshiQueries.transactionWithResult {
-            val rows = doujinshiQueries.find(
-                keywordQuery = searchSpec.keyword?.let { "%$it%" },
-                circleId = searchSpec.circle?.value,
-                eventId = searchSpec.event?.value,
-                authorsIsEmpty = searchSpec.authors.isEmpty(),
-                authorIds = searchSpec.authors.map { it.value },
-                tagsIsEmpty = searchSpec.tags.isEmpty(),
-                tagIds = searchSpec.tags.map { it.value },
-                tagsCount = searchSpec.tags.distinct().size.toLong(),
-                startDate = searchSpec.pubTerm?.start?.toString(),
-                endDate = searchSpec.pubTerm?.end?.toString(),
-                sortKey = searchSpec.sortKey.name,
-                limit = size.toLong() + 1,
-                offset = page.toLong() * size,
-            ).executeAsList()
+            val limit = size.toLong() + 1
+            val offset = page.toLong() * size
+            val query = if (searchSpec == DoujinshiSearchSpec()) {
+                doujinshiQueries.findRecent(limit, offset, ::Find)
+            } else {
+                doujinshiQueries.find(
+                    keywordQuery = searchSpec.keyword?.let { "%$it%" },
+                    circleId = searchSpec.circle?.value,
+                    eventId = searchSpec.event?.value,
+                    authorsIsEmpty = searchSpec.authors.isEmpty(),
+                    authorIds = searchSpec.authors.map { it.value },
+                    tagsIsEmpty = searchSpec.tags.isEmpty(),
+                    tagIds = searchSpec.tags.map { it.value },
+                    tagsCount = searchSpec.tags.distinct().size.toLong(),
+                    startDate = searchSpec.pubTerm?.start?.toString(),
+                    endDate = searchSpec.pubTerm?.end?.toString(),
+                    sortKey = searchSpec.sortKey.name,
+                    limit = limit,
+                    offset = offset,
+                )
+            }
+            val rows = query.executeAsList()
             val visible = rows.take(size)
             val chunks = visible.map { it.id }.chunked(900)
             val authors = chunks.flatMap { doujinshiQueries.findAuthorsForBooks(it).executeAsList() }

@@ -18,7 +18,7 @@ class EventRepositoryImpl(
     }
 
     override suspend fun findByName(eventName: String): Event? {
-        return queries.search(eventName)
+        return queries.findByName(eventName)
             .executeAsOneOrNull()
             ?.let {
                 DBConverter.convertToModel(it)

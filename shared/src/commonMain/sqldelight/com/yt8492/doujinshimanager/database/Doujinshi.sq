@@ -124,6 +124,47 @@ FROM doujinshis_images
 LIMIT :limit
 OFFSET :offset;
 
+-- 選択済みのIDを優先し、新規の仮IDなら入力後に他の本で登録された同名の項目を使う。
+resolveCircleId:
+SELECT id FROM circles
+WHERE id = COALESCE(
+    (SELECT id FROM circles WHERE id = :id),
+    (SELECT id FROM circles WHERE name = :name ORDER BY id LIMIT 1)
+);
+
+resolveAuthorId:
+SELECT id FROM authors
+WHERE id = COALESCE(
+    (SELECT id FROM authors WHERE id = :id),
+    (SELECT id FROM authors WHERE name = :name ORDER BY id LIMIT 1)
+);
+
+resolveTagId:
+SELECT id FROM tags
+WHERE id = COALESCE(
+    (SELECT id FROM tags WHERE id = :id),
+    (SELECT id FROM tags WHERE name = :name ORDER BY id LIMIT 1)
+);
+
+resolveEvent:
+SELECT * FROM events
+WHERE id = COALESCE(
+    (SELECT id FROM events WHERE id = :id),
+    (SELECT id FROM events WHERE name = :name ORDER BY id LIMIT 1)
+);
+
+insertCircle:
+INSERT INTO circles (id, name) VALUES (?, ?);
+
+insertAuthor:
+INSERT INTO authors (id, name) VALUES (?, ?);
+
+insertTag:
+INSERT INTO tags (id, name) VALUES (?, ?);
+
+insertEvent:
+INSERT INTO events (id, name, start_at, end_at) VALUES (?, ?, ?, ?);
+
 insertDoujinshi:
 INSERT INTO doujinshis (id, title, circle_id, event_id, pub_date, created_at)
 VALUES (?, ?, ?, ?, ?, ?);
@@ -147,12 +188,6 @@ WHERE id = ?;
 updateDoujinshiImage:
 UPDATE doujinshis_images SET image_path = ?
 WHERE id = ?;
-
-removeDoujinshisAuthors:
-DELETE FROM doujinshis_authors WHERE doujinshi_id = ? AND author_id = ?;
-
-removeDoujinshisTags:
-DELETE FROM doujinshis_tags WHERE doujinshi_id = ? AND tag_id = ?;
 
 removeDoujinshiImages:
 DELETE FROM doujinshis_images WHERE doujinshi_id = ? AND image_path = ?;

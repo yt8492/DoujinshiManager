@@ -5,6 +5,10 @@ import com.yt8492.doujinshimanager.shared.domain.model.Doujinshi
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiId
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSearchResult
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSearchSpec
+import com.yt8492.doujinshimanager.shared.domain.model.Event
+
+/** 入力後、開催日の異なる同名イベントが別の本で登録された。 */
+class EventDateConflict(val existing: Event) : IllegalStateException()
 
 interface DoujinshiRepository {
     suspend fun countByCircle(circleId: CircleId): Long

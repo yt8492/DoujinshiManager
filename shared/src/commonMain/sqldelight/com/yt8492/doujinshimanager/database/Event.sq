@@ -15,6 +15,9 @@ FROM events
 WHERE name LIKE :searchQuery
 LIMIT 10;
 
+findByName:
+SELECT * FROM events WHERE name = :name ORDER BY id LIMIT 1;
+
 find:
 SELECT *
 FROM events

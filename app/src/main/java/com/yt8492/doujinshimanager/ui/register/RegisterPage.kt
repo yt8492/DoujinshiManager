@@ -32,17 +32,11 @@ fun RegisterPage(
     val coroutineScope = rememberCoroutineScope()
     val bindingModel by registerViewModel.bindingModel.collectAsStateWithLifecycle()
     val destination by registerViewModel.destination.collectAsStateWithLifecycle()
-    val pickResult by pickerViewModel.pickResult.collectAsStateWithLifecycle()
     val isShowDialog by pickerViewModel.isShow.collectAsStateWithLifecycle()
     LaunchedEffect(destination) {
         destination?.let {
             it.navigate(navController)
             registerViewModel.onCompleteNavigation()
-        }
-    }
-    LaunchedEffect(pickResult) {
-        pickResult?.let {
-            registerViewModel.onPickResult(it)
         }
     }
     BackHandler {
@@ -127,6 +121,7 @@ fun RegisterPage(
         onFocusCircle = registerViewModel::onFocusCircle,
         onInputCircle = registerViewModel::onInputCircle,
         onSelectCircle = registerViewModel::onSelectCircle,
+        onChangeCircle = registerViewModel::onChangeCircle,
         onDeleteCircle = registerViewModel::onDeleteCircle,
         onFocusAuthor = registerViewModel::onFocusAuthor,
         onInputAuthor = registerViewModel::onInputAuthor,
@@ -157,6 +152,7 @@ fun RegisterPage(
     if (isShowDialog) {
         DoujinshiPickerDialog(
             viewModel = pickerViewModel,
+            onPick = registerViewModel::onPickResult,
         )
     }
 }

@@ -127,6 +127,7 @@ fun RegisterPage(
         onFocusCircle = registerViewModel::onFocusCircle,
         onInputCircle = registerViewModel::onInputCircle,
         onSelectCircle = registerViewModel::onSelectCircle,
+        onChangeCircle = registerViewModel::onChangeCircle,
         onDeleteCircle = registerViewModel::onDeleteCircle,
         onFocusAuthor = registerViewModel::onFocusAuthor,
         onInputAuthor = registerViewModel::onInputAuthor,

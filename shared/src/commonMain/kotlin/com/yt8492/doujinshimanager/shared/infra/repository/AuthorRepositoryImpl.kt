@@ -18,7 +18,7 @@ class AuthorRepositoryImpl(
     }
 
     override suspend fun findByName(authorName: String): Author? {
-        return queries.search(authorName)
+        return queries.findByName(authorName)
             .executeAsOneOrNull()
             ?.let {
                 DBConverter.convertToModel(it)

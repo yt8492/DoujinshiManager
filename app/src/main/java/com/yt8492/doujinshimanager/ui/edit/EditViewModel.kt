@@ -7,7 +7,6 @@ import com.yt8492.doujinshimanager.shared.domain.model.Circle
 import com.yt8492.doujinshimanager.shared.domain.model.Doujinshi
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiId
 import com.yt8492.doujinshimanager.shared.domain.model.Event
-import com.yt8492.doujinshimanager.shared.domain.model.Period
 import com.yt8492.doujinshimanager.shared.domain.model.Tag
 import com.yt8492.doujinshimanager.shared.domain.repository.AuthorRepository
 import com.yt8492.doujinshimanager.shared.domain.repository.CircleRepository
@@ -17,6 +16,8 @@ import com.yt8492.doujinshimanager.shared.domain.repository.TagRepository
 import com.yt8492.doujinshimanager.ui.converter.BindingModelConverter
 import com.yt8492.doujinshimanager.ui.lib.Destination
 import com.yt8492.doujinshimanager.ui.lib.PopBackDestination
+import com.yt8492.doujinshimanager.ui.lib.addOrReplace
+import com.yt8492.doujinshimanager.ui.lib.createBookEvent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,13 +92,15 @@ class EditViewModel(
         }
     }
 
-    fun onDeleteCircle() {
+    fun onDeleteCircle() = onChangeCircle("")
+
+    fun onChangeCircle(name: String) {
         suggestJob?.cancel()
         suggestJob = null
         _bindingModel.update {
             it?.copy(
                 circle = null,
-                inputCircle = "",
+                inputCircle = name,
                 suggestedCircles = emptyList(),
             )
         }
@@ -119,32 +122,22 @@ class EditViewModel(
         }
     }
 
-    fun onEnterAuthor() {
-        val authorName = _bindingModel.value?.inputAuthor ?: return
+    fun onEnterAuthor(previous: Author?, name: String) {
+        if (name.isBlank()) return
         viewModelScope.launch {
-            val author = authorRepository.findByName(authorName)
-               ?: Author.create(authorName).also {
-                   authorRepository.save(it)
-               }
-            _bindingModel.update {
-                it?.copy(
-                    authors = it.authors + author,
-                    inputAuthor = "",
-                    suggestedAuthors = emptyList(),
-                )
-            }
+            val author = authorRepository.findByName(name) ?: Author.create(name)
+            selectAuthor(author, previous)
         }
     }
 
-    fun onSelectAuthor(author: Author) {
-        val authors = _bindingModel.value?.authors ?: return
-        if (authors.any { it == author }) {
-            return
-        }
+    fun onSelectAuthor(author: Author) = selectAuthor(author, null)
+
+    private fun selectAuthor(author: Author, previous: Author?) {
+        suggestJob?.cancel()
         _bindingModel.update {
             it?.copy(
-                authors = it.authors + author,
-                inputAuthor = "",
+                authors = it.authors.addOrReplace(previous, author, Author::name),
+                inputAuthor = if (previous == null) "" else it.inputAuthor,
                 suggestedAuthors = emptyList(),
             )
         }
@@ -174,32 +167,22 @@ class EditViewModel(
         }
     }
 
-    fun onEnterTag() {
-        val tagName = _bindingModel.value?.inputTag ?: return
+    fun onEnterTag(previous: Tag?, name: String) {
+        if (name.isBlank()) return
         viewModelScope.launch {
-            val tag = tagRepository.findByName(tagName)
-                ?: Tag.create(tagName).also {
-                    tagRepository.save(it)
-                }
-            _bindingModel.update {
-                it?.copy(
-                    tags = it.tags + tag,
-                    inputTag = "",
-                    suggestedTags = emptyList(),
-                )
-            }
+            val tag = tagRepository.findByName(name) ?: Tag.create(name)
+            selectTag(tag, previous)
         }
     }
 
-    fun onSelectTag(tag: Tag) {
-        val tags = _bindingModel.value?.tags ?: return
-        if (tags.any { it == tag }) {
-            return
-        }
+    fun onSelectTag(tag: Tag) = selectTag(tag, null)
+
+    private fun selectTag(tag: Tag, previous: Tag?) {
+        suggestJob?.cancel()
         _bindingModel.update {
             it?.copy(
-                tags = it.tags + tag,
-                inputTag = "",
+                tags = it.tags.addOrReplace(previous, tag, Tag::name),
+                inputTag = if (previous == null) "" else it.inputTag,
                 suggestedTags = emptyList(),
             )
         }
@@ -229,69 +212,50 @@ class EditViewModel(
         }
     }
 
-    fun onEnterEventName() {
-        val eventName = _bindingModel.value?.inputEvent ?: return
+    fun onEnterEventName(eventName: String) {
+        if (eventName.isBlank()) return
+        suggestJob?.cancel()
         viewModelScope.launch {
             val event = eventRepository.findByName(eventName)
             if (event == null) {
                 _bindingModel.update {
                     it?.copy(
+                        inputEvent = eventName,
+                        suggestedEvents = emptyList(),
                         isShowEventDatePicker = true,
                     )
                 }
             } else {
-                _bindingModel.update {
-                    it?.copy(
-                        event = event,
-                        inputEvent = "",
-                    )
-                }
+                onSelectEvent(event)
             }
         }
     }
 
     fun onEnterEventDate(start: LocalDate?, end: LocalDate?) {
-        val eventName = _bindingModel.value?.inputEvent ?: return
-        val event = when {
-            start != null && start == end -> Event.create(
-                name = eventName,
-                date = start,
-            )
-            start != null && end != null -> Event.create(
-                name = eventName,
-                term = Period(start, end),
-            )
-            else -> Event.create(
-                name = eventName,
-                term = null,
-            )
-        }
-        viewModelScope.launch {
-            eventRepository.save(event)
-            _bindingModel.update {
-                it?.copy(
-                    event = event,
-                    inputEvent = "",
-                    isShowEventDatePicker = false,
-                )
-            }
-        }
+        val current = _bindingModel.value ?: return
+        if (!current.isShowEventDatePicker) return
+        onSelectEvent(createBookEvent(current.inputEvent, start, end, current.event))
     }
 
     fun onSelectEvent(event: Event) {
+        suggestJob?.cancel()
         _bindingModel.update {
             it?.copy(
                 event = event,
                 inputEvent = "",
-                suggestedEvents = listOf(),
+                suggestedEvents = emptyList(),
+                isShowEventDatePicker = false,
             )
         }
     }
 
     fun onDeleteEvent() {
+        suggestJob?.cancel()
         _bindingModel.update {
             it?.copy(
                 event = null,
+                inputEvent = "",
+                suggestedEvents = emptyList(),
             )
         }
     }
@@ -334,7 +298,7 @@ class EditViewModel(
         val current = _bindingModel.value ?: return
         viewModelScope.launch {
             val circle = current.circle ?: current.inputCircle.takeIf { it.isNotBlank() }?.let { name ->
-                circleRepository.findByName(name) ?: Circle.create(name).also { circleRepository.save(it) }
+                circleRepository.findByName(name) ?: Circle.create(name)
             }
             val doujinshi = Doujinshi(
                 id = current.id,
@@ -370,6 +334,7 @@ class EditViewModel(
                 suggestedAuthors = listOf(),
                 suggestedTags = listOf(),
                 suggestedEvents = listOf(),
+                inputEvent = if (it.event == null) it.inputEvent else "",
                 isShowEventDatePicker = false,
             )
         }

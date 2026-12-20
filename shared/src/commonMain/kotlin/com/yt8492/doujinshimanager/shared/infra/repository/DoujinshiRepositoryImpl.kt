@@ -151,6 +151,7 @@ class DoujinshiRepositoryImpl(
 
     override suspend fun save(doujinshi: Doujinshi) {
         doujinshiQueries.transaction {
+            insertCircleAndEvent(doujinshi)
             doujinshiQueries.insertDoujinshi(
                 id = doujinshi.id.value,
                 title = doujinshi.title,
@@ -159,18 +160,8 @@ class DoujinshiRepositoryImpl(
                 pub_date = doujinshi.pubDate?.toString(),
                 created_at = doujinshi.createdAt.toDatabaseTimestamp(),
             )
-            doujinshi.authors.forEach {
-                doujinshiQueries.insertDoujinshisAuthors(
-                    doujinshi_id = doujinshi.id.value,
-                    author_id = it.id.value,
-                )
-            }
-            doujinshi.tags.forEach {
-                doujinshiQueries.insertDoujinshisTags(
-                    doujinshi_id = doujinshi.id.value,
-                    tag_id = it.id.value,
-                )
-            }
+            insertAuthors(doujinshi)
+            insertTags(doujinshi)
             doujinshi.imagePaths.forEach {
                 doujinshiQueries.insertDoujinshiImages(
                     doujinshi_id = doujinshi.id.value,
@@ -180,15 +171,46 @@ class DoujinshiRepositoryImpl(
         }
     }
 
+    private fun insertCircleAndEvent(doujinshi: Doujinshi) {
+        doujinshi.circle?.takeIf { it.name.isNotBlank() }?.let {
+            doujinshiQueries.insertCircleIfMissing(it.id.value, it.name)
+        }
+        doujinshi.event?.let {
+            doujinshiQueries.insertEventIfMissing(
+                id = it.id.value,
+                name = it.name,
+                start_at = it.term?.start?.toString(),
+                end_at = it.term?.end?.toString(),
+            )
+        }
+    }
+
+    private fun insertAuthors(doujinshi: Doujinshi) {
+        doujinshi.authors.forEach {
+            doujinshiQueries.insertAuthorIfMissing(it.id.value, it.name)
+            doujinshiQueries.insertDoujinshisAuthors(
+                doujinshi_id = doujinshi.id.value,
+                author_id = it.id.value,
+            )
+        }
+    }
+
+    private fun insertTags(doujinshi: Doujinshi) {
+        doujinshi.tags.forEach {
+            doujinshiQueries.insertTagIfMissing(it.id.value, it.name)
+            doujinshiQueries.insertDoujinshisTags(
+                doujinshi_id = doujinshi.id.value,
+                tag_id = it.id.value,
+            )
+        }
+    }
+
     override suspend fun update(doujinshi: Doujinshi) {
         val saved = get(doujinshi.id) ?: return
-        val addedAuthors = doujinshi.authors - saved.authors
-        val removedAuthors = saved.authors - doujinshi.authors
-        val addedTags = doujinshi.tags - saved.tags
-        val removedTags = saved.tags - doujinshi.tags
         val addedImages = doujinshi.imagePaths - saved.imagePaths
         val removedImages = saved.imagePaths - doujinshi.imagePaths
         doujinshiQueries.transaction {
+            insertCircleAndEvent(doujinshi)
             doujinshiQueries.updateDoujinshi(
                 id = doujinshi.id.value,
                 title = doujinshi.title,
@@ -196,29 +218,14 @@ class DoujinshiRepositoryImpl(
                 event_id = doujinshi.event?.id?.value,
                 pub_date = doujinshi.pubDate?.toString(),
             )
-            removedAuthors.forEach {
-                doujinshiQueries.removeDoujinshisAuthors(
-                    doujinshi_id = doujinshi.id.value,
-                    author_id = it.id.value,
-                )
+            // 中間テーブルの挿入順で表示するため、変更のあった項目はこの本の分だけ並べ直す。
+            if (saved.authors != doujinshi.authors) {
+                doujinshiQueries.deleteDoujinshiAuthorsByDoujinshiId(doujinshi.id.value)
+                insertAuthors(doujinshi)
             }
-            addedAuthors.forEach {
-                doujinshiQueries.insertDoujinshisAuthors(
-                    doujinshi_id = doujinshi.id.value,
-                    author_id = it.id.value,
-                )
-            }
-            removedTags.forEach {
-                doujinshiQueries.removeDoujinshisTags(
-                    doujinshi_id = doujinshi.id.value,
-                    tag_id = it.id.value,
-                )
-            }
-            addedTags.forEach {
-                doujinshiQueries.insertDoujinshisTags(
-                    doujinshi_id = doujinshi.id.value,
-                    tag_id = it.id.value,
-                )
+            if (saved.tags != doujinshi.tags) {
+                doujinshiQueries.deleteDoujinshiTagsByDoujinshiId(doujinshi.id.value)
+                insertTags(doujinshi)
             }
             removedImages.forEach {
                 doujinshiQueries.removeDoujinshiImages(

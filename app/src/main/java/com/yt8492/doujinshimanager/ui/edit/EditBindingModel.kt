@@ -27,4 +27,5 @@ data class EditBindingModel(
     val suggestedTags: List<Tag>,
     val suggestedEvents: List<Event>,
     val isShowEventDatePicker: Boolean,
+    val savedTitle: String = title,
 )

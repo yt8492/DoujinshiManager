@@ -13,6 +13,9 @@ FROM authors
 WHERE name LIKE :searchQuery
 LIMIT 10;
 
+findByName:
+SELECT * FROM authors WHERE name = :name ORDER BY id LIMIT 1;
+
 find:
 SELECT *
 FROM authors

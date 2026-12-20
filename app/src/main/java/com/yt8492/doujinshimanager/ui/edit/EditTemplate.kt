@@ -5,50 +5,34 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberDateRangePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +40,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.yt8492.doujinshimanager.shared.domain.model.Author
@@ -64,35 +47,36 @@ import com.yt8492.doujinshimanager.shared.domain.model.Circle
 import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiId
 import com.yt8492.doujinshimanager.shared.domain.model.Event
 import com.yt8492.doujinshimanager.shared.domain.model.Tag
-import com.yt8492.doujinshimanager.ui.component.DeletableTextBox
+import com.yt8492.doujinshimanager.ui.component.BookEventField
+import com.yt8492.doujinshimanager.ui.component.BookNameInput
+import com.yt8492.doujinshimanager.ui.component.BookNamesField
+import com.yt8492.doujinshimanager.ui.component.EditableName
 import com.yt8492.doujinshimanager.ui.component.InputSection
+import com.yt8492.doujinshimanager.ui.component.PublicationDateField
 import com.yt8492.doujinshimanager.ui.theme.DoujinshiManagerTheme
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toLocalDateTime
 import java.io.File
-import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditTemplate(
     bindingModel: EditBindingModel?,
     onInputTitle: (String) -> Unit,
     onInputCircle: (String) -> Unit,
     onSelectCircle: (Circle) -> Unit,
+    onChangeCircle: (String) -> Unit,
     onDeleteCircle: () -> Unit,
     onInputAuthor: (String) -> Unit,
-    onEnterAuthor: () -> Unit,
+    onEnterAuthor: (Author?, String) -> Unit,
     onSelectAuthor: (Author) -> Unit,
     onDeleteAuthor: (Author) -> Unit,
     onInputTag: (String) -> Unit,
-    onEnterTag: () -> Unit,
+    onEnterTag: (Tag?, String) -> Unit,
     onSelectTag: (Tag) -> Unit,
     onDeleteTag: (Tag) -> Unit,
     onInputEvent: (String) -> Unit,
-    onEnterEventName: () -> Unit,
+    onEnterEventName: (String) -> Unit,
     onEnterEventDate: (LocalDate?, LocalDate?) -> Unit,
     onSelectEvent: (Event) -> Unit,
     onDeleteEvent: () -> Unit,
@@ -105,6 +89,23 @@ fun EditTemplate(
     onDismiss: () -> Unit,
     onBackPress: () -> Unit,
 ) {
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    if (confirmDelete && bindingModel != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("この本を削除しますか？") },
+            text = { Text("「${bindingModel.savedTitle}」を蔵書から削除します。この操作は取り消せません。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onClickDelete()
+                }) { Text("削除する", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("キャンセル") }
+            },
+        )
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -112,22 +113,19 @@ fun EditTemplate(
                     Text(text = "編集")
                 },
                 actions = {
-                    IconButton(onClick = onClickDelete) {
+                    IconButton(onClick = { confirmDelete = true }, enabled = bindingModel != null) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = "削除",
+                            contentDescription = "この本を削除",
                         )
                     }
-                    IconButton(onClick = onClickSave) {
-                        Icon(
-                            imageVector = Icons.Default.Save,
-                            contentDescription = "保存",
-                        )
+                    TextButton(onClick = onClickSave, enabled = bindingModel != null) {
+                        Text("保存")
                     }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackPress) {
-                        Icon(imageVector = Icons.Default.ArrowBack, contentDescription = "戻る")
+                        Icon(imageVector = Icons.AutoMirrored.Default.ArrowBack, contentDescription = "戻る")
                     }
                 }
             )
@@ -149,270 +147,75 @@ fun EditTemplate(
                 OutlinedTextField(
                     value = bindingModel.title,
                     onValueChange = onInputTitle,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             InputSection(label = "この本のサークル") {
-                Box {
-                    if (bindingModel.circle != null) {
-                        Column {
-                            Text(bindingModel.circle.name)
-                            TextButton(onClick = onDeleteCircle) {
-                                Text("変更・未設定にする")
-                            }
-                        }
-                    } else {
-                        OutlinedTextField(
-                            value = bindingModel.inputCircle,
-                            onValueChange = onInputCircle,
-                            placeholder = { Text("未設定") },
-                            label = { Text("サークル名") },
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = bindingModel.suggestedCircles.isNotEmpty(),
-                        onDismissRequest = onDismiss,
-                        properties = PopupProperties(focusable = false),
-                    ) {
-                        bindingModel.suggestedCircles.forEach { circle ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(text = circle.name)
-                                },
-                                onClick = {
-                                    onSelectCircle(circle)
-                                }
-                            )
-                        }
-                    }
+                if (bindingModel.circle != null) {
+                    EditableName(
+                        label = "サークル名",
+                        name = bindingModel.circle.name,
+                        onRemove = onDeleteCircle,
+                        onChange = onChangeCircle,
+                    )
+                } else {
+                    BookNameInput(
+                        label = "サークル名",
+                        input = bindingModel.inputCircle,
+                        onInput = onInputCircle,
+                        suggestions = bindingModel.suggestedCircles,
+                        name = { it.name },
+                        onSelect = onSelectCircle,
+                        onDismiss = onDismiss,
+                    )
                 }
                 Text(
                     "この本だけに反映されます。空欄で保存すると未設定になります。",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            InputSection(label = "作者名") {
-                Column {
-                    Box {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = bindingModel.inputAuthor,
-                                onValueChange = onInputAuthor,
-                            )
-                            TextButton(
-                                onClick = onEnterAuthor,
-                                enabled = bindingModel.inputAuthor.isNotBlank(),
-                            ) {
-                                Text(text = "追加")
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = bindingModel.suggestedAuthors.isNotEmpty(),
-                            onDismissRequest = onDismiss,
-                            properties = PopupProperties(focusable = false),
-                        ) {
-                            bindingModel.suggestedAuthors.forEach { author ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(text = author.name)
-                                    },
-                                    onClick = {
-                                        onSelectAuthor(author)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        bindingModel.authors.forEach { author ->
-                            DeletableTextBox(
-                                text = author.name,
-                                onClickDelete = {
-                                    onDeleteAuthor(author)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-            InputSection(label = "タグ") {
-                Column {
-                    Box {
-                        Row {
-                            OutlinedTextField(
-                                value = bindingModel.inputTag,
-                                onValueChange = onInputTag,
-                            )
-                            TextButton(
-                                onClick = onEnterTag,
-                                enabled = bindingModel.inputTag.isNotBlank(),
-                            ) {
-                                Text(text = "追加")
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = bindingModel.suggestedTags.isNotEmpty(),
-                            onDismissRequest = onDismiss,
-                            properties = PopupProperties(focusable = false),
-                        ) {
-                            bindingModel.suggestedTags.forEach { tag ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(text = tag.name)
-                                    },
-                                    onClick = {
-                                        onSelectTag(tag)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        bindingModel.tags.forEach { tag ->
-                            DeletableTextBox(
-                                text = tag.name,
-                                onClickDelete = {
-                                    onDeleteTag(tag)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-            InputSection(label = "イベント") {
-                Box {
-                    if (bindingModel.event != null) {
-                        DeletableTextBox(
-                            text = bindingModel.event.name,
-                            onClickDelete = onDeleteEvent,
-                        )
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = bindingModel.inputEvent,
-                                onValueChange = onInputEvent,
-                            )
-                            TextButton(
-                                onClick = onEnterEventName,
-                                enabled = bindingModel.inputEvent.isNotBlank()
-                            ) {
-                                Text(text = "追加")
-                            }
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = bindingModel.suggestedEvents.isNotEmpty(),
-                        onDismissRequest = onDismiss,
-                        properties = PopupProperties(focusable = false),
-                    ) {
-                        bindingModel.suggestedEvents.forEach { event ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(text = event.name)
-                                },
-                                onClick = {
-                                    onSelectEvent(event)
-                                }
-                            )
-                        }
-                    }
-                }
-                val dateRangePickerState = rememberDateRangePickerState()
-                if (bindingModel.isShowEventDatePicker) {
-                    val sheetState = rememberModalBottomSheetState()
-                    ModalBottomSheet(
-                        sheetState = sheetState,
-                        onDismissRequest = onDismiss,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            TextButton(
-                                onClick = onDismiss
-                            ) {
-                                Text(text = "Cancel")
-                            }
-                            Spacer(modifier = Modifier.width(4.dp))
-                            TextButton(
-                                onClick = {
-                                    val startDate = dateRangePickerState.selectedStartDateMillis?.let { start ->
-                                        Instant.fromEpochMilliseconds(start)
-                                            .toLocalDateTime(TimeZone.currentSystemDefault())
-                                            .date
-                                    }
-                                    val endDate = dateRangePickerState.selectedEndDateMillis?.let { end ->
-                                        Instant.fromEpochMilliseconds(end)
-                                            .toLocalDateTime(TimeZone.currentSystemDefault())
-                                            .date
-                                    }
-                                    onEnterEventDate(startDate, endDate)
-                                },
-                            ) {
-                                Text(text = "OK")
-                            }
-                        }
-                        DateRangePicker(state = dateRangePickerState)
-                    }
-                }
-            }
-            InputSection(label = "発行日") {
-                var isShowDatePicker by remember {
-                    mutableStateOf(false)
-                }
-                if (bindingModel.pubDate != null) {
-                    DeletableTextBox(
-                        text = bindingModel.pubDate
-                            .toJavaLocalDate()
-                            .format(DateTimeFormatter.ofPattern("yyyy/MM/dd")),
-                        onClickDelete = onDeletePubDate,
-                    )
-                } else {
-                    OutlinedButton(
-                        onClick = {
-                            isShowDatePicker = true
-                        }
-                    ) {
-                        Text(text = "選択")
-                    }
-                }
-                val datePickerState = rememberDatePickerState()
-                if (isShowDatePicker) {
-                    DatePickerDialog(
-                        onDismissRequest = {
-                            isShowDatePicker = false
-                        },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    datePickerState.selectedDateMillis?.let {
-                                        val date = Instant.fromEpochMilliseconds(it)
-                                            .toLocalDateTime(TimeZone.currentSystemDefault())
-                                            .date
-                                        onSelectPubDate(date)
-                                        isShowDatePicker = false
-                                    }
-                                }
-                            ) {
-                                Text(text = "OK")
-                            }
-                        }
-                    ) {
-                        DatePicker(state = datePickerState)
-                    }
-                }
-            }
+            BookNamesField(
+                label = "作者名",
+                selected = bindingModel.authors,
+                input = bindingModel.inputAuthor,
+                onInput = onInputAuthor,
+                suggestions = bindingModel.suggestedAuthors,
+                name = { it.name },
+                onSelect = onSelectAuthor,
+                onSubmit = onEnterAuthor,
+                onRemove = onDeleteAuthor,
+                onDismiss = onDismiss,
+            )
+            BookNamesField(
+                label = "タグ",
+                selected = bindingModel.tags,
+                input = bindingModel.inputTag,
+                onInput = onInputTag,
+                suggestions = bindingModel.suggestedTags,
+                name = { it.name },
+                onSelect = onSelectTag,
+                onSubmit = onEnterTag,
+                onRemove = onDeleteTag,
+                onDismiss = onDismiss,
+            )
+            BookEventField(
+                event = bindingModel.event,
+                input = bindingModel.inputEvent,
+                suggestions = bindingModel.suggestedEvents,
+                showDatePicker = bindingModel.isShowEventDatePicker,
+                onInput = onInputEvent,
+                onSelect = onSelectEvent,
+                onSubmitName = onEnterEventName,
+                onSubmitDates = onEnterEventDate,
+                onRemove = onDeleteEvent,
+                onDismiss = onDismiss,
+            )
+            PublicationDateField(
+                date = bindingModel.pubDate,
+                initialDate = null,
+                onSelect = onSelectPubDate,
+                onRemove = onDeletePubDate,
+            )
             InputSection(label = "画像") {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -440,7 +243,7 @@ fun EditTemplate(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Cancel,
-                                    contentDescription = "削除",
+                                    contentDescription = "この本から画像を外す",
                                 )
                             }
                         }
@@ -476,7 +279,7 @@ fun EditTemplate(
 
 @Preview
 @Composable
-private fun RegisterTemplatePreview() {
+private fun EditTemplatePreview() {
     DoujinshiManagerTheme(darkTheme = true) {
         EditTemplate(
             bindingModel = EditBindingModel(
@@ -502,18 +305,19 @@ private fun RegisterTemplatePreview() {
                 event = null,
                 imagePaths = listOf(),
                 isShowEventDatePicker = false,
-                createdAt = Instant.parse("2024-08-13"),
+                createdAt = Instant.parse("2024-08-13T00:00:00Z"),
             ),
             onInputTitle = {},
             onInputCircle = {},
             onSelectCircle = {},
+            onChangeCircle = {},
             onDeleteCircle = {},
             onInputAuthor = {},
-            onEnterAuthor = {},
+            onEnterAuthor = { _, _ -> },
             onSelectAuthor = {},
             onDeleteAuthor = {},
             onInputTag = {},
-            onEnterTag = {},
+            onEnterTag = { _, _ -> },
             onSelectTag = {},
             onDeleteTag = {},
             onInputEvent = {},

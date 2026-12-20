@@ -25,6 +25,7 @@ import com.yt8492.doujinshimanager.ui.top.TopViewModel
 import com.yt8492.doujinshimanager.ui.search.SearchViewModel
 import com.yt8492.doujinshimanager.ui.circledetail.CircleDetailViewModel
 import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDate
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -44,6 +45,7 @@ class PaginationEditNavigationTest {
     private lateinit var circles: CircleRepositoryImpl
     private lateinit var sortPreferences: SharedPreferences
     private val calls = Collections.synchronizedList(mutableListOf<Pair<Int, Int>>())
+    private val target = DoujinshiId("book-100")
     private val circleA = Circle(CircleId("circle-a"), "Circle A")
     private val circleB = Circle(CircleId("circle-b"), "Circle B")
     @Volatile private var failNextSearch = false
@@ -94,6 +96,18 @@ class PaginationEditNavigationTest {
         compose.onNodeWithText("Book 100").assertIsDisplayed()
     }
 
+    private fun startEdit() {
+        start()
+        compose.onNodeWithText("Book 100").performClick()
+        compose.onNodeWithText("編集").performClick()
+        awaitText("保存")
+    }
+
+    private fun saveEdit() {
+        compose.onNodeWithText("保存").performClick()
+        awaitText("この本のサークルを変更")
+    }
+
     private fun awaitText(text: String) {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     }
@@ -111,9 +125,9 @@ class PaginationEditNavigationTest {
 
     private fun editTitle(old: String, new: String) {
         compose.onNodeWithText(old).performClick()
-        compose.onNodeWithContentDescription("編集").performClick()
+        compose.onNodeWithText("編集").performClick()
         compose.onNode(hasText(old) and hasSetTextAction()).performTextReplacement(new)
-        compose.onNodeWithContentDescription("保存").performClick()
+        compose.onNodeWithText("保存").performClick()
         // 編集画面にも同じタイトルがある。詳細に戻ってから、戻る操作がキーボードに消費されないようにする。
         awaitText("この本のサークルを変更")
         closeSoftKeyboard()
@@ -134,7 +148,7 @@ class PaginationEditNavigationTest {
         compose.onNodeWithText("この本のサークルを変更").performClick()
         compose.onNodeWithText("この本のサークル").assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("サークル名")).performTextInput("New circle")
-        compose.onNodeWithContentDescription("保存").performClick()
+        compose.onNodeWithText("保存").performClick()
         awaitText("New circle")
         compose.onNodeWithText("New circle").assertIsDisplayed()
         runBlocking {
@@ -142,8 +156,8 @@ class PaginationEditNavigationTest {
             assertNull(repository.get(DoujinshiId("book-099"))?.circle)
         }
         compose.onNodeWithText("この本のサークルを変更").performClick()
-        compose.onNodeWithText("変更・未設定にする").performClick()
-        compose.onNodeWithContentDescription("保存").performClick()
+        compose.onNodeWithContentDescription("サークル名「New circle」を外す").performClick()
+        compose.onNodeWithText("保存").performClick()
         awaitText("この本のサークルを変更")
         compose.onNodeWithText("未設定").assertIsDisplayed()
         runBlocking {
@@ -151,6 +165,229 @@ class PaginationEditNavigationTest {
             assertNull(repository.get(DoujinshiId("book-099"))?.circle)
             assertEquals(circleA, repository.get(DoujinshiId("book-098"))?.circle)
         }
+    }
+
+    @Test
+    fun guideCanBeClosedAndOpenedAgainFromSettings() {
+        start()
+        compose.onNodeWithContentDescription("設定").performClick()
+        repeat(2) {
+            compose.onNodeWithText("使い方ガイド").performClick()
+            compose.onNodeWithText("本を登録する").assertIsDisplayed()
+            compose.onNodeWithText("登録した本を編集する").assertExists()
+            compose.onNodeWithText("サークルを変更する").assertExists()
+            compose.onNodeWithText("本を検索する").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("閉じる").performClick()
+            compose.onNodeWithText("本を登録する").assertDoesNotExist()
+        }
+        compose.onNodeWithText("データのエクスポート").assertIsDisplayed()
+        compose.onNodeWithText("データのインポート").assertIsDisplayed()
+    }
+
+    @Test
+    fun registerAndCorrectAnAuthorWithoutOpeningTheGuide() {
+        start()
+        compose.onNodeWithContentDescription("同人誌を登録する").performClick()
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Sample book")
+        compose.onNode(hasSetTextAction() and hasText("作者名")).performTextInput("Alice")
+        closeSoftKeyboard()
+        compose.onNodeWithContentDescription("作者名を追加").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("作者名「Alice」を変更").performScrollTo().performClick()
+        compose.onNodeWithText("変更する").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction() and hasText("Alice")).performTextReplacement("Alicia")
+        compose.onNodeWithText("変更する").performClick()
+        closeSoftKeyboard()
+        compose.onNodeWithContentDescription("作者名「Alicia」を外す").assertExists()
+        compose.onNodeWithText("登録").performClick()
+        awaitText("ベッドの下")
+        runBlocking {
+            val book = repository.search(DoujinshiSearchSpec(keyword = "Sample book")).list.single()
+            assertEquals(listOf("Alicia"), book.authors.map { it.name })
+        }
+    }
+
+    @Test
+    fun changingAndRemovingSelectionsAffectsOnlyThisBookAndDeletionCanBeCancelled() {
+        val author = Author(AuthorId("writer"), "Alice")
+        val tag = Tag(TagId("tag"), "Travel")
+        runBlocking {
+            val db = Database(driver)
+            AuthorRepositoryImpl(db.authorQueries).save(author)
+            TagRepositoryImpl(db.tagQueries).save(tag)
+            for (id in listOf("book-100", "book-099")) {
+                val book = requireNotNull(repository.get(DoujinshiId(id)))
+                repository.update(book.copy(authors = listOf(author), tags = listOf(tag)))
+            }
+        }
+        startEdit()
+        val change = compose.onNodeWithContentDescription("作者名「Alice」を変更")
+        change.performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("Alice")).performTextReplacement("Discarded")
+        compose.onNodeWithText("キャンセル").performClick()
+        closeSoftKeyboard()
+        change.performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("Alice")).performTextReplacement("Bob")
+        compose.onNodeWithText("変更する").performClick()
+        closeSoftKeyboard()
+        compose.onNodeWithContentDescription("タグ「Travel」を外す").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("この本を削除").performClick()
+        compose.onNodeWithText("この本を削除しますか？").assertIsDisplayed()
+        compose.onNodeWithText("キャンセル").performClick()
+        saveEdit()
+        runBlocking {
+            val edited = requireNotNull(repository.get(DoujinshiId("book-100")))
+            assertEquals(listOf("Bob"), edited.authors.map { it.name })
+            assertTrue(edited.tags.isEmpty())
+            val other = requireNotNull(repository.get(DoujinshiId("book-099")))
+            assertEquals(listOf(author), other.authors)
+            assertEquals(listOf(tag), other.tags)
+        }
+    }
+
+    @Test
+    fun deleteConfirmationShowsTheStoredTitleEvenWhenTheDraftMatchesAnotherBook() {
+        startEdit()
+        compose.onNode(hasSetTextAction() and hasText("Book 100")).performTextReplacement("Book 99")
+        closeSoftKeyboard()
+        compose.onNodeWithContentDescription("この本を削除").performClick()
+        compose.onNodeWithText("「Book 100」を蔵書から削除します。この操作は取り消せません。").assertIsDisplayed()
+        compose.onNodeWithText("削除する").performClick()
+        awaitText("ベッドの下")
+        runBlocking {
+            assertNull(repository.get(target))
+            assertEquals("Book 99", repository.get(DoujinshiId("book-099"))?.title)
+        }
+    }
+
+    @Test
+    fun unchangedCircleWithSpacesKeepsItsOriginalId() {
+        val spaced = Circle(CircleId("spaced-id"), " Circle B ")
+        runBlocking {
+            circles.save(spaced)
+            repository.update(requireNotNull(repository.get(target)).copy(circle = spaced))
+        }
+        startEdit()
+        compose.onNodeWithContentDescription("サークル名「 Circle B 」を変更").performClick()
+        compose.onNode(hasSetTextAction() and hasText(" Circle B ")).assertIsDisplayed()
+        compose.onNodeWithText("変更する").assertIsNotEnabled()
+        compose.onNodeWithText("キャンセル").performClick()
+        saveEdit()
+        runBlocking { assertEquals(spaced, repository.get(target)?.circle) }
+    }
+
+    @Test
+    fun eventDatesSurviveANameCorrection() {
+        val dates = Period(LocalDate.parse("2026-12-30"), LocalDate.parse("2026-12-31"))
+        correctEventName(dates)
+        compose.onNodeWithText("2026/12/30 ~ 2026/12/31").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun singleDayEventSurvivesANameCorrection() {
+        val day = LocalDate.parse("2026-12-30")
+        correctEventName(Period(day, day))
+        compose.onNodeWithText("2026/12/30").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun correctEventName(dates: Period) {
+        val oldEvent = Event.create("Tyo", dates)
+        runBlocking {
+            EventRepositoryImpl(Database(driver).eventQueries).save(oldEvent)
+            repository.update(requireNotNull(repository.get(target)).copy(event = oldEvent))
+        }
+        startEdit()
+        compose.onNodeWithContentDescription("イベント名「Tyo」を変更").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("Tyo")).performTextReplacement("Tokyo")
+        compose.onNodeWithText("変更する").performClick()
+        closeSoftKeyboard()
+        awaitText("決定")
+        compose.onNodeWithText("決定").performClick()
+        compose.onNodeWithContentDescription("イベント名「Tokyo」を外す").assertExists()
+        saveEdit()
+        runBlocking {
+            val after = requireNotNull(repository.get(target)?.event)
+            assertEquals("Tokyo", after.name)
+            assertEquals(dates, after.term)
+        }
+    }
+
+    @Test
+    fun duplicateAuthorAndTagNamesCannotBeAddedEvenWithDifferentIds() {
+        val author = Author(AuthorId("z"), "Alice")
+        val tag = Tag(TagId("z"), "Travel")
+        runBlocking {
+            val db = Database(driver)
+            val authors = AuthorRepositoryImpl(db.authorQueries)
+            val tags = TagRepositoryImpl(db.tagQueries)
+            authors.save(author)
+            authors.save(Author(AuthorId("a"), author.name))
+            tags.save(tag)
+            tags.save(Tag(TagId("a"), tag.name))
+            repository.update(requireNotNull(repository.get(target)).copy(authors = listOf(author), tags = listOf(tag)))
+        }
+        startEdit()
+        for ((label, name) in listOf("作者名" to author.name, "タグ" to tag.name)) {
+            val field = compose.onNode(hasSetTextAction() and hasText(label))
+            field.performScrollTo().performTextInput(name)
+            closeSoftKeyboard()
+            compose.onNodeWithContentDescription("${label}を追加").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithText("この本にはすでに追加されています。").performScrollTo().assertIsDisplayed()
+            field.performTextClearance()
+            closeSoftKeyboard()
+        }
+        saveEdit()
+        runBlocking {
+            val saved = requireNotNull(repository.get(target))
+            assertEquals(listOf(author), saved.authors)
+            assertEquals(listOf(tag), saved.tags)
+        }
+    }
+
+    @Test
+    fun unsavedNameDoesNotAppearInSuggestions() {
+        val old = Author.create("Alice")
+        val authors = AuthorRepositoryImpl(Database(driver).authorQueries)
+        runBlocking {
+            authors.save(old)
+            repository.update(requireNotNull(repository.get(target)).copy(authors = listOf(old)))
+        }
+        startEdit()
+        compose.onNodeWithContentDescription("作者名「Alice」を変更").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("Alice")).performTextReplacement("Discarded")
+        compose.onNodeWithText("変更する").performClick()
+        closeSoftKeyboard()
+        compose.onNodeWithContentDescription("戻る").performClick()
+        awaitText("この本のサークルを変更")
+        runBlocking {
+            assertEquals(listOf(old), repository.get(target)?.authors)
+            assertTrue(authors.fuzzyFind("Discard").isEmpty())
+        }
+        compose.onNodeWithText("編集").performClick()
+        compose.onNode(hasSetTextAction() and hasText("作者名")).performTextInput("Discard")
+        compose.onNodeWithText("Discarded").assertDoesNotExist()
+    }
+
+    @Test
+    fun clearingAnAuthorFilterShowsAllBooksAndKeepsTheAuthorOnTheBook() {
+        val author = Author(AuthorId("writer"), "Alice")
+        val id = DoujinshiId("book-100")
+        runBlocking {
+            AuthorRepositoryImpl(Database(driver).authorQueries).save(author)
+            repository.update(requireNotNull(repository.get(id)).copy(authors = listOf(author)))
+        }
+        start()
+        compose.onNodeWithText("Book 100").performClick()
+        compose.onNodeWithText("Alice").performClick()
+        compose.onNodeWithContentDescription("絞り込み").performClick()
+        val clear = hasContentDescription("作者名の絞り込み「Alice」を解除")
+        compose.waitUntil(10_000) { compose.onAllNodes(clear).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Book 99").assertDoesNotExist()
+        compose.onNode(clear).performScrollTo().performClick()
+        compose.onNode(clear).assertDoesNotExist()
+        compose.onNodeWithContentDescription("絞り込みを閉じる").performClick()
+        awaitText("Book 99")
+        compose.onNodeWithText("Book 99").assertIsDisplayed()
+        runBlocking { assertEquals(listOf(author), repository.get(id)?.authors) }
     }
 
     @Test
@@ -307,9 +544,9 @@ class PaginationEditNavigationTest {
             val book = requireNotNull(repository.get(DoujinshiId("book-054")))
             repository.update(book.copy(circle = circleB, imagePaths = listOf("file:///new-cover.png")))
         }
-        compose.onNodeWithContentDescription("編集").performClick()
+        compose.onNodeWithText("編集").performClick()
         compose.onNode(hasText("Book 55") and hasSetTextAction()).performTextReplacement("Circle book updated")
-        compose.onNodeWithContentDescription("保存").performClick()
+        compose.onNodeWithText("保存").performClick()
         awaitText("この本のサークルを変更")
         closeSoftKeyboard()
         pressBack()

@@ -88,6 +88,7 @@ fun EditPage(
         onInputTitle = viewModel::onInputTitle,
         onInputCircle = viewModel::onInputCircle,
         onSelectCircle = viewModel::onSelectCircle,
+        onChangeCircle = viewModel::onChangeCircle,
         onDeleteCircle = viewModel::onDeleteCircle,
         onInputAuthor = viewModel::onInputAuthor,
         onEnterAuthor = viewModel::onEnterAuthor,

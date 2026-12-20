@@ -13,6 +13,9 @@ FROM tags
 WHERE name LIKE :searchQuery
 LIMIT 10;
 
+findByName:
+SELECT * FROM tags WHERE name = :name ORDER BY id LIMIT 1;
+
 find:
 SELECT *
 FROM tags

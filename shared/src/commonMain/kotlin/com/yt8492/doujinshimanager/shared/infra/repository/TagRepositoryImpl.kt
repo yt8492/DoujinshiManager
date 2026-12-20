@@ -18,7 +18,7 @@ class TagRepositoryImpl(
     }
 
     override suspend fun findByName(tagName: String): Tag? {
-        return queries.search(tagName)
+        return queries.findByName(tagName)
             .executeAsOneOrNull()
             ?.let {
                 DBConverter.convertToModel(it)

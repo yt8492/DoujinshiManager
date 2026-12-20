@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,8 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
@@ -43,7 +43,7 @@ import com.yt8492.doujinshimanager.shared.domain.model.DoujinshiSortKey
 import com.yt8492.doujinshimanager.shared.domain.model.Event
 import com.yt8492.doujinshimanager.shared.domain.model.Tag
 import com.yt8492.doujinshimanager.ui.bindingmodel.DoujinshiBindingModel
-import com.yt8492.doujinshimanager.ui.component.DeletableTextBox
+import com.yt8492.doujinshimanager.ui.component.SelectedValue
 import com.yt8492.doujinshimanager.ui.component.DoujinshiListItem
 import com.yt8492.doujinshimanager.ui.component.InputSection
 import com.yt8492.doujinshimanager.ui.component.LibrarySortMenu
@@ -103,8 +103,8 @@ fun SearchTemplate(
                 navigationIcon = {
                     IconButton(onClick = onBackPress) {
                         Icon(
-                            imageVector = Icons.Default.ArrowBack,
-                            contentDescription = null,
+                            imageVector = Icons.AutoMirrored.Default.ArrowBack,
+                            contentDescription = "戻る",
                         )
                     }
                 },
@@ -115,7 +115,7 @@ fun SearchTemplate(
                     IconButton(onClick = toggleShowSearchOption) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = null,
+                            contentDescription = if (bindingModel.isShowSearchOptions) "絞り込みを閉じる" else "絞り込み",
                         )
                     }
                 }
@@ -185,7 +185,6 @@ fun SearchTemplate(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchOptionSheet(
     bindingModel: SearchBindingModel,
@@ -207,14 +206,16 @@ private fun SearchOptionSheet(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .background(MaterialTheme.colorScheme.surfaceVariant)
+            .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
         InputSection(label = "サークル名") {
             Box {
                 if (bindingModel.circle != null) {
-                    DeletableTextBox(
+                    SelectedValue(
+                        label = "サークル名の絞り込み",
                         text = bindingModel.circle.name,
-                        onClickDelete = onDeleteCircle,
+                        onRemove = onDeleteCircle,
                     )
                 } else {
                     OutlinedTextField(
@@ -267,16 +268,14 @@ private fun SearchOptionSheet(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Column(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     bindingModel.authors.forEach { author ->
-                        DeletableTextBox(
+                        SelectedValue(
+                            label = "作者名の絞り込み",
                             text = author.name,
-                            onClickDelete = {
-                                onDeleteAuthor(author)
-                            }
+                            onRemove = { onDeleteAuthor(author) },
                         )
                     }
                 }
@@ -308,16 +307,14 @@ private fun SearchOptionSheet(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Column(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     bindingModel.tags.forEach { tag ->
-                        DeletableTextBox(
+                        SelectedValue(
+                            label = "タグの絞り込み",
                             text = tag.name,
-                            onClickDelete = {
-                                onDeleteTag(tag)
-                            }
+                            onRemove = { onDeleteTag(tag) },
                         )
                     }
                 }
@@ -326,9 +323,10 @@ private fun SearchOptionSheet(
         InputSection(label = "イベント") {
             Box {
                 if (bindingModel.event != null) {
-                    DeletableTextBox(
+                    SelectedValue(
+                        label = "イベント名の絞り込み",
                         text = bindingModel.event.name,
-                        onClickDelete = onDeleteEvent,
+                        onRemove = onDeleteEvent,
                     )
                 } else {
                     OutlinedTextField(

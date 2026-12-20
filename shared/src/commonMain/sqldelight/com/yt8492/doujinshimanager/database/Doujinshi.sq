@@ -124,6 +124,19 @@ FROM doujinshis_images
 LIMIT :limit
 OFFSET :offset;
 
+-- 本に紐づく新しい項目だけを追加し、既存の共有データは更新しない。
+insertCircleIfMissing:
+INSERT OR IGNORE INTO circles (id, name) VALUES (?, ?);
+
+insertAuthorIfMissing:
+INSERT OR IGNORE INTO authors (id, name) VALUES (?, ?);
+
+insertTagIfMissing:
+INSERT OR IGNORE INTO tags (id, name) VALUES (?, ?);
+
+insertEventIfMissing:
+INSERT OR IGNORE INTO events (id, name, start_at, end_at) VALUES (?, ?, ?, ?);
+
 insertDoujinshi:
 INSERT INTO doujinshis (id, title, circle_id, event_id, pub_date, created_at)
 VALUES (?, ?, ?, ?, ?, ?);
@@ -147,12 +160,6 @@ WHERE id = ?;
 updateDoujinshiImage:
 UPDATE doujinshis_images SET image_path = ?
 WHERE id = ?;
-
-removeDoujinshisAuthors:
-DELETE FROM doujinshis_authors WHERE doujinshi_id = ? AND author_id = ?;
-
-removeDoujinshisTags:
-DELETE FROM doujinshis_tags WHERE doujinshi_id = ? AND tag_id = ?;
 
 removeDoujinshiImages:
 DELETE FROM doujinshis_images WHERE doujinshi_id = ? AND image_path = ?;

@@ -10,6 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.db.use
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
@@ -34,10 +35,16 @@ import java.util.UUID
 class CircleMigrationTest {
     private lateinit var base: Context
     private lateinit var root: File
-    // The tables are identical in v2 and v3; v3 adds only the blank-circle cleanup.
-    private val versionTwo = object : SqlSchema<QueryResult.Value<Unit>> by Database.Schema {
-        override val version = 2L
+    // v2 and v3 have the same tables and lack the index introduced in v4.
+    private fun legacySchema(versionNumber: Long) = object : SqlSchema<QueryResult.Value<Unit>> by Database.Schema {
+        override val version = versionNumber
+        override fun create(driver: SqlDriver): QueryResult.Value<Unit> {
+            Database.Schema.create(driver)
+            driver.execute(null, "DROP INDEX doujinshi_recent", 0)
+            return QueryResult.Value(Unit)
+        }
     }
+    private val versionTwo = legacySchema(2L)
 
     @Before
     fun setUp() {
@@ -114,7 +121,7 @@ class CircleMigrationTest {
                     assertEquals(if (file.name.startsWith("cover")) "cover ${original.id.value.last()}" else "back ${original.id.value.last()}", file.readText())
                 }
             }
-            assertEquals(3L, version(driver))
+            assertEquals(Database.Schema.version, version(driver))
             assertEquals(3, books.search().list.size)
             assertEquals(listOf(originals.last().circle), CircleRepositoryImpl(db.circleQueries).getAll())
             assertFalse(driver.executeQuery(null, "PRAGMA foreign_key_check", {
@@ -128,7 +135,39 @@ class CircleMigrationTest {
         val context = context("normal")
         val originals = seed(context)
         assertUpgraded(context, originals)
-        assertUpgraded(context, originals) // Reopening v3 must not repeat or damage the migration.
+        assertUpgraded(context, originals) // Reopening must not repeat or damage the migration.
+    }
+
+    @Test
+    fun versionThreeUpgradePreservesNanosecondsAndOrdersEqualInstantsById() = runBlocking {
+        val context = context("timestamps")
+        val times = listOf(
+            "2024-08-13T00:00:00+09:00",
+            "2024-08-12T15:00:00.000001Z",
+            "2024-08-12T15:00:00Z",
+            "2024-08-12T10:00:00.000000001-05:00",
+            "2024-08-12T14:59:59.999999999Z",
+            "2024-08-13T00:00:00.000001001+09:00",
+        )
+        open(context, legacySchema(3L)).use { driver ->
+            // Bypass the current insert query to store the original v3 strings.
+            times.forEachIndexed { index, timestamp ->
+                driver.execute(null, "INSERT INTO doujinshis(id, title, created_at) VALUES (?, 'Book', ?)", 2) {
+                    bindString(0, index.toString())
+                    bindString(1, timestamp)
+                }
+            }
+            assertEquals(3L, version(driver))
+        }
+        open(context).use { driver ->
+            val books = DoujinshiRepositoryImpl(Database(driver).doujinshiQueries)
+            val newest = books.search().list
+            assertEquals(listOf("5", "1", "3", "2", "0", "4"), newest.map { it.id.value })
+            newest.forEach { assertEquals(Instant.parse(times[it.id.value.toInt()]), it.createdAt) }
+            val oldest = books.search(DoujinshiSearchSpec(sortKey = DoujinshiSortKey.CREATED_ASC)).list
+            assertEquals(listOf("4", "2", "0", "3", "1", "5"), oldest.map { it.id.value })
+            assertEquals(Database.Schema.version, version(driver))
+        }
     }
 
     @Test

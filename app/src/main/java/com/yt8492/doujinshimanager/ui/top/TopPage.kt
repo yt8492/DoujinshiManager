@@ -27,6 +27,8 @@ fun TopPage(
     }
     TopTemplate(
         bindingModel = uiState.bindingModel,
+        sortKey = uiState.sortKey,
+        onSortChange = viewModel::onSortChange,
         loadMore = viewModel::loadMore,
         refreshing = uiState.refreshing,
         loadingMore = uiState.loadingMore,

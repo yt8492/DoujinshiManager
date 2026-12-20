@@ -28,7 +28,7 @@ data class SearchBindingModel(
     val page: Int,
     val hasNextPage: Boolean,
     val pubTerm: Period? = null,
-    val sortKey: DoujinshiSortKey = DoujinshiSortKey.EVENT_DESC,
+    val sortKey: DoujinshiSortKey = DoujinshiSortKey.CREATED_DESC,
     val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val loadError: DoujinshiLoadError? = null,

@@ -15,7 +15,7 @@ import org.koin.dsl.module
 
 val uiModule = module {
     viewModel {
-        TopViewModel(get())
+        TopViewModel(doujinshiRepository = get(), sortPreference = get())
     }
     viewModel {
         RegisterViewModel(
@@ -35,6 +35,7 @@ val uiModule = module {
     viewModel { params ->
         SearchViewModel(
             initialSearchSpec = params.get(),
+            sortPreference = get(),
             doujinshiRepository = get(),
             circleRepository = get(),
             authorRepository = get(),

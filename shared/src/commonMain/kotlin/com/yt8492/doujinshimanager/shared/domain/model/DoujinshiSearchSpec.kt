@@ -7,5 +7,5 @@ data class DoujinshiSearchSpec(
     val authors: List<AuthorId> = emptyList(),
     val tags: List<TagId> = emptyList(),
     val pubTerm: Period? = null,
-    val sortKey: DoujinshiSortKey = DoujinshiSortKey.EVENT_DESC,
+    val sortKey: DoujinshiSortKey = DoujinshiSortKey.CREATED_DESC,
 )

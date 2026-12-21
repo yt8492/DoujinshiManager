@@ -53,6 +53,7 @@ import com.yt8492.doujinshimanager.ui.component.BookNamesField
 import com.yt8492.doujinshimanager.ui.component.EditableName
 import com.yt8492.doujinshimanager.ui.component.InputSection
 import com.yt8492.doujinshimanager.ui.component.PublicationDateField
+import com.yt8492.doujinshimanager.ui.lib.suggestedTagNames
 import com.yt8492.doujinshimanager.ui.theme.DoujinshiManagerTheme
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
@@ -188,6 +189,7 @@ fun EditTemplate(
             )
             BookNamesField(
                 label = "タグ",
+                quickAddNames = suggestedTagNames,
                 selected = bindingModel.tags,
                 input = bindingModel.inputTag,
                 onInput = onInputTag,

@@ -14,6 +14,7 @@ import com.yt8492.doujinshimanager.shared.domain.repository.TagRepository
 import com.yt8492.doujinshimanager.ui.converter.BindingModelConverter
 import com.yt8492.doujinshimanager.ui.converter.DoujinshiSearchSpecConverter
 import com.yt8492.doujinshimanager.ui.lib.DoujinshiPager
+import com.yt8492.doujinshimanager.ui.lib.tagFilterOptions
 import com.yt8492.doujinshimanager.ui.search.SearchBindingModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,7 @@ class DoujinshiPickerViewModel(
 ) : ViewModel() {
     private val _bindingModel = MutableStateFlow(SearchBindingModel.empty())
     val bindingModel: StateFlow<SearchBindingModel> = _bindingModel.asStateFlow()
+    val tagFilterOptions = tagRepository.tagFilterOptions(ioDispatcher)
 
     private val _isShow = MutableStateFlow(false)
     val isShow: StateFlow<Boolean> = _isShow.asStateFlow()
@@ -104,7 +106,7 @@ class DoujinshiPickerViewModel(
         suggest({ tagRepository.fuzzyFind(tag) }) { copy(suggestedTags = it) }
     }
 
-    fun onSelectTag(tag: Tag) = changeFilter { it.copy(tags = it.tags + tag, inputTag = "") }
+    fun onSelectTag(tag: Tag) = changeFilter { it.withTag(tag) }
 
     fun onDeleteTag(tag: Tag) = changeFilter { it.copy(tags = it.tags - tag) }
 

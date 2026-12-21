@@ -108,14 +108,18 @@ internal fun <T> BookNamesField(
     onRemove: (T) -> Unit,
     onDismiss: () -> Unit,
     onFocus: () -> Unit = {},
+    quickAddNames: List<String> = emptyList(),
 ) {
     val selectedNames = selected.map(name).toSet()
+    val quickAdds = if (input.isEmpty()) quickAddNames else emptyList()
     Column {
         BookNameInput(
             label = label,
             input = input,
             onInput = onInput,
-            suggestions = suggestions.filterNot { name(it) in selectedNames }.distinctBy(name),
+            suggestions = suggestions
+                .filterNot { name(it) in selectedNames || name(it) in quickAdds }
+                .distinctBy(name),
             name = name,
             onSelect = onSelect,
             onDismiss = onDismiss,
@@ -123,6 +127,15 @@ internal fun <T> BookNamesField(
             onFocus = onFocus,
             duplicate = input.isNotBlank() && input in selectedNames,
         )
+        if (quickAdds.isNotEmpty()) {
+            TagSuggestionChips(
+                options = quickAdds,
+                name = { it },
+                isSelected = selectedNames::contains,
+                actionLabel = { "$label「$it」を追加" },
+                onClick = { onSubmit(null, it) },
+            )
+        }
         selected.forEach { item ->
             key(item) {
                 Box(Modifier.padding(top = 6.dp)) {

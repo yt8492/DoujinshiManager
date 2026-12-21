@@ -10,9 +10,13 @@ VALUES (?, ?);
 search:
 SELECT *
 FROM tags
-WHERE name LIKE :searchQuery
-ORDER BY name, id
-LIMIT 10;
+WHERE id IN (
+  SELECT MIN(id) FROM tags
+  WHERE name LIKE :searchQuery
+  GROUP BY name ORDER BY name
+  LIMIT 10
+)
+ORDER BY name;
 
 findByName:
 SELECT * FROM tags WHERE name = :name ORDER BY id LIMIT 1;

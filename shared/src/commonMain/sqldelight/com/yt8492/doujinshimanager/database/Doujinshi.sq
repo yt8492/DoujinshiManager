@@ -61,8 +61,13 @@ AND (:authorsIsEmpty OR doujinshis.id IN (
   SELECT doujinshi_id FROM doujinshis_authors WHERE author_id IN :authorIds
 ))
 AND (:tagsIsEmpty OR doujinshis.id IN (
-  SELECT doujinshi_id FROM doujinshis_tags WHERE tag_id IN :tagIds
-  GROUP BY doujinshi_id HAVING COUNT(DISTINCT tag_id) = :tagsCount
+  -- 同名の別IDも一致させ、選択したすべての条件を満たす本だけを返す。
+  SELECT dt.doujinshi_id
+  FROM doujinshis_tags dt
+  JOIN tags book_tag ON book_tag.id = dt.tag_id
+  JOIN tags filter_tag ON filter_tag.name = book_tag.name
+  WHERE filter_tag.id IN :tagIds
+  GROUP BY dt.doujinshi_id HAVING COUNT(DISTINCT filter_tag.id) = :tagsCount
 ))
 AND (:startDate ISNULL OR :startDate <= doujinshis.pub_date)
 AND (:endDate ISNULL OR doujinshis.pub_date <= :endDate)

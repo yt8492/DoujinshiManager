@@ -33,8 +33,10 @@ class BookEntryTest {
     @get:Rule val compose = createEmptyComposeRule()
     private lateinit var driver: AndroidSqliteDriver
     private lateinit var books: DoujinshiRepositoryImpl
+    private lateinit var circles: CircleRepositoryImpl
     private lateinit var authors: AuthorRepositoryImpl
     private lateinit var tags: TagRepositoryImpl
+    private lateinit var events: EventRepositoryImpl
     private lateinit var overrides: Module
     private val first = Doujinshi.create(
         title = "First book", circle = null, authors = emptyList(), tags = emptyList(),
@@ -48,15 +50,17 @@ class BookEntryTest {
         driver = AndroidSqliteDriver(Database.Schema, context, null)
         val db = Database(driver)
         books = DoujinshiRepositoryImpl(db.doujinshiQueries)
+        circles = CircleRepositoryImpl(db.circleQueries)
         authors = AuthorRepositoryImpl(db.authorQueries)
         tags = TagRepositoryImpl(db.tagQueries)
+        events = EventRepositoryImpl(db.eventQueries)
         overrides = module {
             single { LibrarySortPreference() }
             single<DoujinshiRepository> { books }
-            single<CircleRepository> { CircleRepositoryImpl(db.circleQueries) }
+            single<CircleRepository> { circles }
             single<AuthorRepository> { authors }
             single<TagRepository> { tags }
-            single<EventRepository> { EventRepositoryImpl(db.eventQueries) }
+            single<EventRepository> { events }
         }
         loadKoinModules(overrides)
     }
@@ -104,6 +108,74 @@ class BookEntryTest {
         val matcher = hasContentDescription("タグ「$name」で絞り込む")
         compose.waitUntil(10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
         return compose.onNode(matcher)
+    }
+
+    private fun selectSuggestion(field: SemanticsMatcher, name: String) {
+        compose.onNode(hasSetTextAction() and field).performScrollTo().performTextInput(name)
+        val option = hasText(name) and hasAnyAncestor(isPopup())
+        compose.waitUntilExactlyOneExists(option, 10_000)
+        compose.onNode(option).performClick()
+        closeSoftKeyboard()
+    }
+
+    @Test
+    fun registrationCanSelectAnExactTagBeyondTenPrefixMatches() {
+        val tag = Tag.create("x%z")
+        runBlocking {
+            repeat(10) { tags.save(Tag.create("X%Z$it")) }
+            tags.save(tag)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openRegistration()
+            selectSuggestion(hasText("タグ"), tag.name)
+            compose.onNodeWithText("登録").performClick()
+            awaitText("ベッドの下")
+            runBlocking { assertEquals(listOf(tag), books.search().list.single().tags) }
+        }
+    }
+
+    @Test
+    fun editingCanSelectAnExactCircleAndEventBeyondTenPrefixMatches() {
+        val circle = Circle.create("x_z")
+        val event = Event.create("x!", term = null)
+        runBlocking {
+            repeat(10) {
+                circles.save(Circle.create("X_Z$it"))
+                events.save(Event.create("X!$it", term = null))
+            }
+            books.save(first)
+            books.save(second.copy(circle = circle, event = event))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            edit(first.title)
+            selectSuggestion(hasText("サークル名"), circle.name)
+            selectSuggestion(hasText("イベント名"), event.name)
+            save()
+            runBlocking {
+                val saved = requireNotNull(books.get(first.id))
+                assertEquals(circle, saved.circle)
+                assertEquals(event, saved.event)
+            }
+        }
+    }
+
+    @Test
+    fun searchCanSelectAnAuthorWithAnUnderscoreAfterTenSimilarNames() {
+        val author = Author.create("X_Z")
+        runBlocking {
+            books.save(first.copy(authors = List(10) { Author.create("X${it}Z") }))
+            books.save(second.copy(authors = listOf(author)))
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitText(first.title)
+            compose.onNodeWithContentDescription("同人誌を検索する").performClick()
+            compose.onNodeWithContentDescription("絞り込み").performClick()
+            selectSuggestion(hasContentDescription("絞り込む作者名"), author.name)
+            compose.onNodeWithContentDescription("作者名の絞り込み「X_Z」を解除").assertExists()
+            compose.onNodeWithContentDescription("絞り込みを閉じる").performClick()
+            compose.waitUntilDoesNotExist(hasText(first.title), 10_000)
+            awaitText(second.title)
+        }
     }
 
     @Test

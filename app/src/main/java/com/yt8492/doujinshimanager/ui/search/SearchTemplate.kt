@@ -259,7 +259,7 @@ private fun SearchOptionSheet(
                     OutlinedTextField(
                         value = bindingModel.inputAuthor,
                         onValueChange = onInputAuthor,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "絞り込む作者名" },
                     )
                     DropdownMenu(
                         expanded = bindingModel.suggestedAuthors.isNotEmpty(),

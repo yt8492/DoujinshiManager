@@ -12,11 +12,12 @@ SELECT *
 FROM tags
 WHERE id IN (
   SELECT MIN(id) FROM tags
-  WHERE name LIKE :searchQuery
-  GROUP BY name ORDER BY name
+  WHERE name LIKE :prefixPattern ESCAPE '!'
+  GROUP BY name
+  ORDER BY (name = :exactName) DESC, name
   LIMIT 10
 )
-ORDER BY name;
+ORDER BY (name = :exactName) DESC, name;
 
 findByName:
 SELECT * FROM tags WHERE name = :name ORDER BY id LIMIT 1;

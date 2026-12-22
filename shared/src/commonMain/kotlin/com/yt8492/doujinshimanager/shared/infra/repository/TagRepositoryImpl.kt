@@ -10,7 +10,7 @@ class TagRepositoryImpl(
     private val queries: TagQueries,
 ) : TagRepository {
     override suspend fun fuzzyFind(tagName: String): List<Tag> {
-        return queries.search("$tagName%")
+        return queries.search(prefixPattern = likePrefixPattern(tagName), exactName = tagName)
             .executeAsList()
             .map {
                 DBConverter.convertToModel(it)

@@ -10,7 +10,8 @@ VALUES (?, ?);
 search:
 SELECT *
 FROM circles
-WHERE name LIKE :searchQuery
+WHERE name LIKE :prefixPattern ESCAPE '!'
+ORDER BY (name = :exactName) DESC, name, id
 LIMIT 10;
 
 findByName:

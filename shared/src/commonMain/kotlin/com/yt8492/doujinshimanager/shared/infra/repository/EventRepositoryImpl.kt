@@ -10,7 +10,7 @@ class EventRepositoryImpl(
     private val queries: EventQueries,
 ) : EventRepository {
     override suspend fun fuzzyFind(eventName: String): List<Event> {
-        return queries.search("$eventName%")
+        return queries.search(prefixPattern = likePrefixPattern(eventName), exactName = eventName)
             .executeAsList()
             .map {
                 DBConverter.convertToModel(it)

@@ -10,7 +10,7 @@ class AuthorRepositoryImpl(
     private val queries: AuthorQueries
 ) : AuthorRepository {
     override suspend fun fuzzyFind(authorName: String): List<Author> {
-        return queries.search("$authorName%")
+        return queries.search(prefixPattern = likePrefixPattern(authorName), exactName = authorName)
             .executeAsList()
             .map {
                 DBConverter.convertToModel(it)

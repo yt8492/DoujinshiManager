@@ -10,7 +10,7 @@ class CircleRepositoryImpl(
     private val queries: CircleQueries,
 ) : CircleRepository {
     override suspend fun fuzzyFind(circleName: String): List<Circle> {
-        return queries.search("$circleName%")
+        return queries.search(prefixPattern = likePrefixPattern(circleName), exactName = circleName)
             .executeAsList()
             .map {
                 DBConverter.convertToModel(it)

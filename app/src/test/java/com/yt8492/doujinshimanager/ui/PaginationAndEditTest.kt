@@ -570,6 +570,42 @@ class PaginationAndEditTest {
         assertNull(vm.bindingModel.value.pendingEventChange)
     }
 
+    private suspend fun saveSuggestionName(name: String) {
+        authors.save(Author.create(name))
+        tags.save(Tag.create(name))
+        circles.save(Circle.create(name))
+        events.save(Event.create(name, term = null))
+    }
+
+    private suspend fun assertSuggestions(input: String, expected: List<String>) {
+        assertEquals("Authors for $input", expected, authors.fuzzyFind(input).map { it.name })
+        assertEquals("Tags for $input", expected, tags.fuzzyFind(input).map { it.name })
+        assertEquals("Circles for $input", expected, circles.fuzzyFind(input).map { it.name })
+        assertEquals("Events for $input", expected, events.fuzzyFind(input).map { it.name })
+    }
+
+    @Test
+    fun suggestionsTreatLikeWildcardsAndTheEscapeCharacterLiterally() = runTest {
+        repeat(10) { saveSuggestionName("X${it}Z") }
+        saveSuggestionName("X_Z")
+        assertSuggestions("X_Z", listOf("X_Z"))
+
+        listOf("X_Z続", "X%Z", "X!Z", "X!%_Z", "AX_Z").forEach { saveSuggestionName(it) }
+        assertSuggestions("X_", listOf("X_Z", "X_Z続"))
+        assertSuggestions("X%", listOf("X%Z"))
+        assertSuggestions("X!", listOf("X!%_Z", "X!Z"))
+        assertSuggestions("X!%_", listOf("X!%_Z"))
+    }
+
+    @Test
+    fun suggestionsPrioritizeExactNamesBeforeLimitingCaseInsensitivePrefixMatches() = runTest {
+        val longerNames = List(10) { "ALICE$it" }
+        longerNames.forEach { saveSuggestionName(it) }
+        saveSuggestionName("alice")
+        assertSuggestions("ali", longerNames)
+        assertSuggestions("alice", listOf("alice") + longerNames.take(9))
+    }
+
     @Test
     fun suggestionsAndTypedNamesChooseTheSameIdEvenBeyondTheSuggestionLimit() = runTest {
         for (i in 12 downTo 1) {

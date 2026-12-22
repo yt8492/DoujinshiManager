@@ -10,8 +10,8 @@ VALUES (?, ?);
 search:
 SELECT *
 FROM authors
-WHERE name LIKE :searchQuery
-ORDER BY name, id
+WHERE name LIKE :prefixPattern ESCAPE '!'
+ORDER BY (name = :exactName) DESC, name, id
 LIMIT 10;
 
 findByName:
